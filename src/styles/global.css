@@ -76,7 +76,8 @@
 
   /*
     Homepage paper wash. Same fixed-viewport sizing as `.paper-texture-background`
-    so the WebGL canvas does not grow/scroll with the page body.
+    so the WebGL canvas does not grow/scroll with the page body. Base layer
+    under the line-art PNG bloom (also z-0; paper paints first in DOM).
   */
   .homepage-paper-texture-layer {
     position: fixed;

@@ -17,6 +17,12 @@ import { ProfileLabel } from './ProfileLabel';
 import { ProfileIllustration } from './ProfileIllustration';
 
 import { PostMark } from './PostMark';
+import {
+  PROFILE_LAYOUT_LG,
+  PROFILE_LAYOUT_MD,
+  PROFILE_LAYOUT_MOBILE,
+  type ProfileLayoutKnobs,
+} from './profile-layout-knobs';
 
 /** Physics text only arms after unfold — keep matter-js off the first paint. */
 const FallingText = lazy(() => import('../FallingText'));
@@ -46,6 +52,8 @@ const PROFILE_CARD_SCALE_DESKTOP = 1;
 const PROFILE_CARD_SCALE_MOBILE = 1;
 /** Matches Tailwind `md`. */
 const PROFILE_CARD_SCALE_MQ = '(min-width: 768px)';
+/** Matches Tailwind `lg`. */
+const PROFILE_CARD_LG_MQ = '(min-width: 1024px)';
 /** Mobile flip back — a hair darker than page paper (#f4f4f4), lighter than zinc-200. */
 const PROFILE_CARD_MOBILE_BACK = '#f1f1f3';
 /** Live profile card tilt (clockwise). */
@@ -341,12 +349,18 @@ export function ProfileCard({
   const [cardScale, setCardScale] = useState(PROFILE_CARD_SCALE_MOBILE);
   /** `md+` keeps the underlay stack + half-fold; below that is upright full-card flip. */
   const [isMdUp, setIsMdUp] = useState(false);
+  const [isLgUp, setIsLgUp] = useState(false);
   const [activeIndexState, setActiveIndexState] = useState(2);
   const activeIndex = activeIndexProp ?? activeIndexState;
   const setActiveIndex = (index: number) => {
     onActiveIndexChange?.(index);
     if (activeIndexProp === undefined) setActiveIndexState(index);
   };
+  const layoutForViewport: ProfileLayoutKnobs = isLgUp
+    ? PROFILE_LAYOUT_LG
+    : isMdUp
+      ? PROFILE_LAYOUT_MD
+      : PROFILE_LAYOUT_MOBILE;
   const labelTransform = useProfileLabelTransform();
   const fallingLabels = [
     'UI/UX',
@@ -450,18 +464,25 @@ export function ProfileCard({
     if (isBackdrop) {
       // Backdrop always paints the desktop open sheet; bloom CSS owns scale.
       setIsMdUp(true);
+      setIsLgUp(true);
       setCardScale(1);
       setStageReady(true);
       return;
     }
     const media = window.matchMedia(PROFILE_CARD_SCALE_MQ);
+    const lgMedia = window.matchMedia(PROFILE_CARD_LG_MQ);
     const sync = () => {
       setIsMdUp(media.matches);
+      setIsLgUp(lgMedia.matches);
       setCardScale(media.matches ? PROFILE_CARD_SCALE_DESKTOP : PROFILE_CARD_SCALE_MOBILE);
     };
     sync();
     media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
+    lgMedia.addEventListener('change', sync);
+    return () => {
+      media.removeEventListener('change', sync);
+      lgMedia.removeEventListener('change', sync);
+    };
   }, [isBackdrop]);
 
   /*
@@ -770,32 +791,68 @@ export function ProfileCard({
             align with 「博客」instead of sitting inset under the sheet padding.
           */}
           {opts.hideCopy ? null : (
-            <PostMark className="pointer-events-none absolute left-22 top-4 z-20 w-28 translate-x-0 text-slate-900 sm:left-26 sm:top-6 sm:w-32 md:left-28 md:top-5 md:w-32 lg:left-36 lg:top-8 lg:w-44" />
+            <PostMark
+              baseUrl={baseUrl}
+              layout={layoutForViewport}
+              className="pointer-events-none absolute z-20 text-slate-900"
+              style={{
+                left: `${layoutForViewport.markLeft}rem`,
+                top: `${layoutForViewport.markTop}rem`,
+                width: `${layoutForViewport.markWidth}rem`,
+              }}
+            />
           )}
           {/*
             Desktop only: absolute copy aligned with 「博客」. Mobile keeps the
             original in-flow block beside the date label (see below).
           */}
           {opts.hideCopy ? null : (
-            <div className="profile-card-copy absolute left-28 top-25 z-10 hidden w-80 flex-col items-start gap-2 text-black md:flex lg:left-36 lg:top-32 lg:w-104">
-              <div className="max-w-52 lg:max-w-60">
-                <p className="pb-4 text-xs leading-5 lg:text-sm lg:leading-6">
+            <div
+              className="profile-card-copy absolute z-10 hidden flex-col items-start gap-2 text-black md:flex"
+              style={
+                isMdUp
+                  ? {
+                      left: `${layoutForViewport.bioLeft}rem`,
+                      top: `${layoutForViewport.bioTop}rem`,
+                      width: `${layoutForViewport.bioWidth}rem`,
+                    }
+                  : undefined
+              }
+            >
+              <div
+                className="pb-2"
+                style={{
+                  maxWidth: `${layoutForViewport.bioMaxWidth}rem`,
+                  fontSize: `${layoutForViewport.bioFontSize}rem`,
+                  lineHeight: `${layoutForViewport.bioLineHeight}rem`,
+                }}
+              >
+                <p>
                   我是马鹿🫎，对 AI Agent、全栈开发、设计和各种知识都感兴趣。
                   爱好是ACGN，音乐和影像，也会在这里记录我的思考。
                 </p>
+                <ul className="mt-3 list-disc space-y-0.5 pl-4">
+                  <li>全栈产品开发：跑团社区IM</li>
+                  <li>AI ops: 内部AI化开发提效</li>
+                  <li>Agent Platform：3D Agent 与评测</li>
+                </ul>
               </div>
               <a
                 href="https://github.com/bakkaC"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[10px]"
+                className="inline-flex items-center gap-1 font-mono"
+                style={{ fontSize: `${layoutForViewport.linksFontSize}px` }}
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true">
-                  <path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z" />
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
                 </svg>
                 https://github.com/bakkaC
               </a>
-              <div className="inline-flex items-center gap-1 font-mono text-[10px] tracking-wider">
+              <div
+                className="inline-flex items-center gap-1 font-mono tracking-wider"
+                style={{ fontSize: `${layoutForViewport.linksFontSize}px` }}
+              >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"></path></svg>
                 althorchxr@gmail.com
               </div>
@@ -816,33 +873,50 @@ export function ProfileCard({
       <div className="relative z-0 top-28 w-full md:top-32 md:max-w-xs text-black md:shrink-0">
         {/* Mobile original: in-flow bio above the date label. Hidden from md up. */}
         {opts.hideCopy ? null : (
-          <div className="relative z-10 -mt-10 mb-20 flex flex-col items-start gap-2 md:hidden">
-            <div className="max-w-xs">
-              <p className="pb-4 text-xs text-slate-800">
+          <div
+            className="relative z-10 flex flex-col items-start gap-2 md:hidden"
+            style={{
+              marginTop: `${layoutForViewport.bioTop}rem`,
+              marginBottom: `${layoutForViewport.bioBottom}rem`,
+            }}
+          >
+            <div
+              className="pb-2 text-slate-800"
+              style={{
+                maxWidth: `${layoutForViewport.bioMaxWidth}rem`,
+                fontSize: `${layoutForViewport.bioFontSize}rem`,
+                lineHeight: `${layoutForViewport.bioLineHeight}rem`,
+              }}
+            >
+              <p>
                 我是马鹿🫎，对 AI Agent、全栈开发、设计和各种知识都感兴趣。
                 爱好是ACGN，音乐和影像，也会在这里记录我的思考。
               </p>
+              <ul className="mt-3 list-disc space-y-0.5 pl-4">
+                <li>全栈产品开发：跑团社区IM</li>
+                <li>AI ops: 内部AI化开发提效</li>
+                <li>Agent Platform：3D Agent 与评测</li>
+              </ul>
             </div>
             <a
               href="https://github.com/bakkaC"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-mono text-[10px]"
+              className="inline-flex items-center gap-1 font-mono"
+              style={{ fontSize: `${layoutForViewport.linksFontSize}px` }}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true">
-                <path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z" />
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
               </svg>
               https://github.com/bakkaC
             </a>
-            <div className="inline-flex items-center gap-1 tracking-wider font-mono text-[10px]">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="#000000" viewBox="0 0 256 256" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"></path></svg>
+            <div
+              className="inline-flex items-center gap-1 font-mono tracking-wider"
+              style={{ fontSize: `${layoutForViewport.linksFontSize}px` }}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"></path></svg>
               althorchxr@gmail.com
             </div>
-          </div>
-        )}
-        {opts.hideCopy ? null : (
-          <div className="absolute z-10 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px]">
-            Today is a beautiful day
           </div>
         )}
         <div className="absolute z-0 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px]">
@@ -853,10 +927,18 @@ export function ProfileCard({
             />
           ) : null}
         </div>
-        <div className="pointer-events-none absolute bottom-16 -left-12 h-20 w-[calc(100%+6rem)] bg-zinc-200 md:left-0 md:inset-y-0 md:h-auto md:w-[200vw]" />
-        <div className="pointer-events-none absolute bottom-8 -left-12 h-8 w-[calc(100%+6rem)] overflow-hidden bg-zinc-100/55 md:-bottom-10 md:left-0 md:h-10 md:w-[200vw] lg:-bottom-20 lg:h-20" aria-hidden="true">
+        {/*
+          Gray length only: left edge at the open-ear fold's right edge
+          (`--cut-size` on the sheet, minus sheet padding since this column
+          starts in the content box). Labels stay on the 「博客」line.
+        */}
+        <div className="pointer-events-none absolute bottom-16 -left-12 h-20 w-[calc(100%+6rem)] bg-zinc-200 md:inset-y-0 md:left-[calc(var(--cut-size)-2.75rem)] md:h-auto md:w-[200vw] lg:left-[calc(var(--cut-size)-4.75rem)]" />
+        <div className="pointer-events-none absolute bottom-8 -left-12 h-8 w-[calc(100%+6rem)] overflow-hidden bg-zinc-100/55 md:-bottom-10 md:left-[calc(var(--cut-size)-2.75rem)] md:h-10 md:w-[200vw] lg:-bottom-20 lg:left-[calc(var(--cut-size)-4.75rem)] lg:h-20" aria-hidden="true">
           <Noise patternRefreshInterval={0} patternAlpha={18} className="mix-blend-multiply opacity-30" />
         </div>
+        {/*
+          Date label: same size as before, translated to the 「博客」line.
+        */}
         <div className="relative z-10 flex justify-center md:block p-8">
           <ProfileLabel
             monthLabel={monthLabel}
@@ -865,7 +947,7 @@ export function ProfileCard({
             weekdayLabel={weekdayLabel}
             badgeFill={accentTint(activeTint)}
             transform={labelTransform}
-            className="relative -top-7 -left-6 block h-20 w-76 max-w-full overflow-visible md:top-0 md:left-0 md:w-full"
+            className="relative -top-7 -left-6 block h-20 w-76 max-w-full overflow-visible md:top-0 md:left-0 md:h-14 md:w-56 md:translate-x-12 lg:h-20 lg:w-full"
           />
         </div>
       </div>
@@ -882,7 +964,7 @@ export function ProfileCard({
             past the gray onto the white rim and clipped. Keep original height;
             md uses bottom-8, lg uses bottom-14.
           */
-          className="pointer-events-none absolute bottom-76 -left-4 -right-4 z-20 h-56 md:bottom-8 md:left-8 md:right-8 md:h-48 lg:bottom-14 lg:left-16 lg:right-16 lg:h-56"
+          className="pointer-events-none absolute bottom-76 -left-4 -right-4 z-20 h-56 md:bottom-8 md:left-28 md:right-8 md:h-48 lg:bottom-14 lg:left-36 lg:right-16 lg:h-56"
           aria-hidden="true"
         >
           <Suspense fallback={null}>

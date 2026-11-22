@@ -1,16 +1,17 @@
 /*
   Tunable via `--hcb-*` on `.home-card-backdrop`.
-  Base = phone; md+ uses the tuned bloom.
+  Base = phone; lg+ uses the tuned bloom. PNG sits on the paper wash — no
+  faux zinc card / noise sheet. md (tablet) is off.
 */
 .home-card-backdrop {
   --hcb-top: 42%;
   --hcb-left: 50%;
-  --hcb-width: min(92vw, 72rem);
+  --hcb-width: min(72vw, 36rem);
   --hcb-scale: 1;
   --hcb-rotate: 1deg;
-  --hcb-blur: 14px;
-  --hcb-opacity: 0.9;
-  --hcb-blend: normal;
+  --hcb-blur: 10px;
+  --hcb-opacity: 0.55;
+  --hcb-blend: multiply;
   --hcb-tx: -50%;
   --hcb-ty: -50%;
 
@@ -22,26 +23,25 @@
   mix-blend-mode: var(--hcb-blend);
 }
 
-@media (min-width: 768px) {
+/* Tablet: no ambient line-art. */
+@media (min-width: 768px) and (max-width: 1023px) {
   .home-card-backdrop {
-    --hcb-top: 51%;
-    --hcb-left: 50%;
-    --hcb-width: min(100vw, 72rem);
-    --hcb-scale: 1.7;
-    --hcb-rotate: 1deg;
-    --hcb-blur: 1.5px;
-    --hcb-opacity: 0.8;
-    --hcb-blend: multiply;
-    --hcb-tx: -50%;
-    --hcb-ty: -50%;
+    display: none;
   }
 }
 
-/* Tablet: nudge the bloom right + up without changing lg. */
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (min-width: 1024px) {
   .home-card-backdrop {
-    --hcb-left: 60%;
-    --hcb-top: 42%;
+    --hcb-top: 51%;
+    --hcb-left: 20%;
+    --hcb-width: min(70vw, 42rem);
+    --hcb-scale: 1.32;
+    --hcb-rotate: 1deg;
+    --hcb-blur: 1.5px;
+    --hcb-opacity: 0.7;
+    --hcb-blend: multiply;
+    --hcb-tx: -50%;
+    --hcb-ty: -50%;
   }
 }
 
@@ -57,30 +57,11 @@
   will-change: transform, filter, opacity;
 }
 
-/* Full rectangle — no dog-ear. The live underlay under the main card keeps its notch. */
-.home-card-backdrop__underlay {
-  position: relative;
+.home-card-backdrop__image {
+  display: block;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  filter: drop-shadow(10px 14px 14px rgba(15, 23, 42, 0.22));
-}
-
-.home-card-backdrop__sheet {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: #f4f4f5; /* zinc-100 */
-}
-
-.home-card-backdrop__lineart {
-  pointer-events: none;
-  position: absolute;
-  top: 8%;
-  left: 3%;
-  width: 46%;
-  max-width: none;
   height: auto;
-  object-fit: contain;
-  opacity: 0.8;
+  max-width: none;
   user-select: none;
+  pointer-events: none;
 }

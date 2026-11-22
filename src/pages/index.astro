@@ -64,10 +64,11 @@ const categories = tagBuckets.slice(0, 28).map((bucket) => ({
 ---
 
 <BaseLayout>
-  <div class="homepage-paper-texture relative min-h-[calc(100vh-60px)] overflow-x-clip overflow-y-visible">
+  <div class="homepage-paper-texture relative min-h-[calc(100vh-60px)] overflow-x-clip overflow-y-visible bg-[#F4F4F4]">
     {/*
       Load under the boot veil so WebGL + ProfileCard are ready before reveal.
-      Flat `#F4F4F4` wash covers the gap until the shader paints.
+      Flat wash stays on the wrapper; the shader multiplies grain on top of the
+      card bloom so texture is not buried under the underlay.
     */}
     <HomePaperTexture client:load />
     {/* Match collection pages' white viewport frame; homepage only from lg up. */}
