@@ -120,7 +120,7 @@ export function FilesystemItem({
 
   const titleText = node.title ?? node.name;
   const titleClassName = cn(
-    'block min-w-0 truncate text-base font-medium tracking-tight sm:overflow-visible sm:text-clip sm:whitespace-normal',
+    'block min-w-0 truncate text-base font-semibold tracking-tight text-stone-900 sm:overflow-visible sm:text-clip sm:whitespace-normal sm:font-medium',
     hoverTextClassName
   );
   const titleNode = isParentEntryRow ? (

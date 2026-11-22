@@ -330,10 +330,10 @@ const navLinks = navCandidates.map((link) => {
             */}
             <span class="hidden sm:inline">{siteName}</span>
           </a>
-          <nav class="font-sans flex items-center gap-6 text-xs font-medium md:text-sm">
+          <nav class="font-sans flex items-center gap-5 text-sm font-semibold tracking-tight sm:gap-6 md:text-base md:font-medium">
             {navLinks.map((link) => (
               <a
-                class="font-medium hover:text-primary"
+                class="hover:text-primary"
                 href={link.href}
                 rel="prefetch"
                 aria-current={link.isActive ? 'page' : undefined}

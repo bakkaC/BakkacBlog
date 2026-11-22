@@ -995,7 +995,12 @@ export function ProfileCard({
             className={`relative h-70 cursor-pointer overflow-visible rounded-none bg-transparent backdrop-blur-md backdrop-saturate-150 transition-all duration-700 ease-in-out md:h-120 lg:h-140 ${
               index === activeIndex ? 'w-[16rem] md:w-88 lg:w-100' : 'w-12 md:w-16 lg:w-15'
             }`}
-            onMouseEnter={() => setActiveIndex(index)}
+            /*
+              Hover-expand is desktop-only. Touch browsers fire a synthetic
+              `mouseenter` before `click`, which would mark the panel active and
+              make the same tap navigate instead of expand-first.
+            */
+            onMouseEnter={isMdUp ? () => setActiveIndex(index) : undefined}
             onClick={() => {
               if (index === activeIndex) {
                 window.location.href = item.link;

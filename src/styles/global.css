@@ -553,6 +553,19 @@
 
   .markdown {
     @apply prose prose-lg max-w-none break-words;
+    /*
+      Default `prose` body is a mid gray that reads washed on phone screens.
+      Pin body copy to the site foreground; leave weight alone.
+    */
+    --tw-prose-body: var(--foreground);
+    --tw-prose-headings: var(--foreground);
+    --tw-prose-lead: var(--foreground);
+    --tw-prose-links: var(--foreground);
+    --tw-prose-bold: var(--foreground);
+    --tw-prose-quotes: var(--foreground);
+    --tw-prose-counters: var(--muted-foreground);
+    --tw-prose-bullets: var(--muted-foreground);
+    color: var(--foreground);
     word-break: break-word;
     overflow-wrap: anywhere;
     hyphens: auto;

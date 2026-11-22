@@ -236,11 +236,16 @@ const listNodes = assignEntryIndexes(inheritFolderMeta(sortTree(rootNodes)));
   <div class="relative z-10 mx-auto w-full max-w-4xl px-8 pt-6 pb-12 sm:max-w-5xl sm:px-6 sm:py-16 lg:px-10">
     <div class="flex flex-col gap-6">
       <div class="max-w-2xl">
-        <p class:list={['text-[0.6rem] uppercase sm:text-xs', isDarkHeader ? 'text-stone-700' : 'text-white']}>{archiveLabel}</p>
+        <p class:list={['text-xs font-medium uppercase tracking-[0.14em] sm:text-xs', isDarkHeader ? 'text-stone-700' : 'text-white']}>{archiveLabel}</p>
         <h1 class:list={['mt-3 text-4xl font-semibold tracking-tight sm:text-6xl lg:text-7xl', isDarkHeader ? 'text-stone-900' : 'text-white', titleClassName]}>
           {title}
         </h1>
-        <p class:list={['mt-2 text-sm leading-relaxed sm:text-base', isDarkHeader ? 'text-stone-700' : 'text-stone-200']}>
+        {/*
+          Mobile CJK falls back to system faces that read thinner than the DIN
+          title; keep the subtitle at base size + medium weight and pure white
+          (not stone-200) so it does not look washed against the accent wash.
+        */}
+        <p class:list={['mt-2 text-base font-medium leading-relaxed sm:text-base', isDarkHeader ? 'text-stone-800' : 'text-white']}>
           {subtitle}
         </p>
       </div>
@@ -251,7 +256,7 @@ const listNodes = assignEntryIndexes(inheritFolderMeta(sortTree(rootNodes)));
           <span>Date</span>
         </div>
 
-        <div class="mono-latin-songti-cjk mt-6 text-[0.9rem] sm:text-[0.95rem]">
+        <div class="mono-latin-songti-cjk mt-6 text-base font-medium text-stone-900 sm:text-[0.95rem] sm:font-normal">
           {listNodes.length ? (
             <ul>
               {listNodes.map((node) => (
