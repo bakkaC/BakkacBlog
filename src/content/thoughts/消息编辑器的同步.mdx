@@ -1,0 +1,208 @@
+---
+title: "消息编辑器的同步"
+date: 2026-07-28
+description: "梳理团剧共创消息编辑器的数据同步架构：Local-First + Server Authority、Overlay / Attempt / Cell 抽象、Reconcile 批处理、不对称超时对账与 AuthorityQueue 两道闸冲突判定。"
+tags: [编辑器, 状态管理, 数据同步, Local-First, 可靠性]
+---
+
+之前团剧共创思考比较多的一个业务就是消息编辑器的数据同步管理，这是一个tuanchat里最独特的一块设计，把聊天室和文本编辑器进行了同构，在这个过程中就客户端服务端的通信、性能、工程复杂度等众多地方第一次有了tradeoff的思考，这块一直没有系统的整理，主要在于脑子里想法还是比较散（事实上处理的问题也比较散），难以很漂亮的梳理干净，尝试整理过很多角度，都做不出来，因为做的时候会不断发散，而且想到很多之前没考虑的问题，当然事实上代码出来也不是什么很漂亮的东西，没有经过生产验证，但拖着不把这东西记下来我会觉得就会在脑子里随时间丢掉了，于是把一些手稿和记录都喂给AI加工后算是出了一些东西，整体其实还是比较散的，不过作为记录目标已经达到了，这是一些啰嗦的碎碎念
+
+## 一、问题与架构定位：Local-First + Server Authority
+
+这套 `MessageRuntime` 服务一个兼顾两种视图的应用：
+
+- **多人聊天室视图：** 支持发言角色切换、实时广播、随时编辑和删除历史消息。
+- **类剧本编辑器视图：** 基于同一份聊天室消息流，支持拖拽调整顺序（`position`）、连续编辑、撤销重做，要求像本地文本编辑器一样即时响应。
+
+在架构选型上，纯在线请求（改一下等一次接口）会卡死交互；完全去中心化的 CRDT 对整条消息覆盖的业务又太重。更合适的落点是 **Local-First + Server Authority**：读写优先在本地发生，交互不等待网络 IO，但全局定序、权限校验和最终事实依然由服务端裁决。
+
+### 消息模型里的两个关键字段
+
+一个群聊的消息量很容易上万，不能每次打开都全量拉取，必须本地持久化（如 SQLite / IndexedDB）配合增量同步。但这里有个很容易踩的坑：**不能按创建时间或 `position` 做增量同步**，因为旧消息随时可能被编辑，`position` 也随时会被拖拽修改。
+
+- **按房间递增的 `syncId`：** 房间内任意消息发生增、删、改、移、恢复，都在事务里把 `syncId` 递增。这样增量同步的语义就变成**“同步自上次 `lastSyncId` 以来版本号变大的消息最新状态”**，没动过的消息自然不用拉。
+- **逻辑删除 `status`：** 如果服务端做物理删除，那条记录的 `syncId` 也跟着没了，客户端增量拉取时会完全感知不到这条消息被删了。所以删除必须用 `status` 标记，并照常推进 `syncId`。
+
+### 双通道分工：WebSocket 推，HTTP 写
+
+服务端既是实时广播源，又是写入的权威源（比如分配正式的 `messageId` 和 `syncId`）。把两种通信拆开走最顺：
+
+- **WebSocket 负责下行广播：** 建连后开销小、延迟低，用来推其他人和多端的实时变更（配合长连接重连与长时间无新消息时的轻量增量补拉，避免静默漏帧）。
+- **HTTP 负责上行回写：** 客户端写入天然是一个请求-响应过程，需要拿到明确的权威回执、状态码，以及清晰的超时和幂等重试语义。
+
+## 二、先看全局：本地缓冲 + 后台同步循环
+
+交互要快、网络要稳，最好的办法是不让它们互相阻塞。整体数据流是**本地缓冲 + 后台同步循环（Background Sync Loop）**：
+
+```mermaid
+flowchart LR
+    OP["用户连续操作 (o o o o)"] --> OV["Overlay (本地期望态缓冲)"]
+    OV -->|"拍快照 (snapshot)"| SYNC["后台 Sync (Reconcile + HTTP Patch)"]
+    SYNC -->|"HTTP req / res"| S["Server"]
+    S -->|"HTTP 响应 / 超时补拉"| AQ["AuthorityQueue (串行队列)"]
+    S -.->|"WebSocket 实时推送"| AQ
+    AQ -->|"更新权威态 / syncId / UI"| UI["React UI"]
+    AQ -.->|"若 Overlay 仍有新变更，触发下一次 Sync"| OV
+```
+
+用户输入只管写本地 `Overlay`（同步落盘一份当前草稿态），界面立刻反馈；后台同步器按调度窗口给 `Overlay` 拍快照，算完 diff 后合并成一次 HTTP Patch 发送。
+
+这里有一个很关键的解耦：**传输层可以合批，业务状态按单条消息独立结算。** 同一批打出去的多条操作，服务端按单条消息独立校验与提交，响应回来后也按消息各自结算，一条消息冲突或失败不会拖累同批次的其他消息。对同一条消息而言，如果当前已经有请求在途，新的同步触发会被拦截，绝不并发乱发；等这一轮回写进 `AuthorityQueue` 结算完，发现 `Overlay` 在途期间又攒了新修改，再自动起下一轮 Sync。
+
+## 三、推导出四个核心抽象
+
+为什么不能只在前端存一份消息数组？顺着一个最普通的编辑场景就能看出来：服务端已确认的正文是 `aaa`（`syncId = 100`），用户改成 `bbb` 后请求刚发出去，在途期间用户又继续改成了 `ccc`。这一瞬间，本地同时存在三个语义完全独立的值：已确认的过去（`aaa @ 100`）、正在网络里飞的尝试（`bbb @ 100`）、用户此刻想要的现在（`ccc`）。把它们压进同一个字段，回包或推送一到就必然丢失信息。
+
+顺着异步和并发会出的问题，四个对象其实是被逼出来的：
+
+| 对象 | 它代表什么 | 解决什么问题 |
+| --- | --- | --- |
+| `Authority` | 服务端已确认的权威事实 | 把服务端事实和本地乐观修改隔开，不被未确认的编辑污染。 |
+| `Overlay` | 客户端当前最新的期望态（`desiredMessage` + `baseAuthoritySyncId`） | 立刻响应用户输入，同时作为持久化草稿和后续 diff 的目标基准。 |
+| `Attempt` | 某一次已发出写请求的不可变快照 | 把网络上正在飞的请求定格下来（含 `attemptId` / `clientId` / `expectedSyncId` / `request`），回包或推送来时才知道是不是自己发的。 |
+| `Cell` | 单条活跃消息的运行时控制单元 | 集中管理这条消息的 `inFlight`、`uncertainAttempt`、`blocked` 和失败状态，决定下一步能不能发请求。 |
+
+其中 `Cell` 最关键的一道门禁非常直白：只要这条消息当前还有正在飞的请求（`inFlight`）或者超时未决的请求（`uncertainAttempt`），就禁止再给它构造新请求：
+
+```ts
+// 同一条消息同一时刻最多只允许一个未结算的远端请求
+// 否则回包乱序时，对账和冲突判定会失去依据
+if (cell.inFlight || cell.uncertainAttempt) {
+  return;
+}
+```
+
+另外为了防止长列表内存泄漏，只给活跃编辑中的消息分配 `Cell`，结算稳定后按计时器回收。
+
+## 四、本地入口：不同操作怎么进 Overlay，Undo/Redo 怎么走
+
+用户的每类编辑动作，都先写进 `Overlay`，不同操作的落法不同：
+
+- **`insert`：** 分配一个负数临时 key（`messageKey < 0`）和 `position`，写入乐观消息。负数 key 表示它还没拿到服务端正式的 `messageId`；后面拿到正式 ID 完成身份提升时，渲染层仍保留原本的本地 key，防止编辑器块和列表项因为 key 突变而闪烁失焦。
+- **`update`：** 直接更新期望态内容。
+- **`delete`：** 把期望态设为 `null`。保留这条 `null` 记录，后面同步才知道用户明确希望它不存在。
+- **`move`：** 只改 `position`。
+
+同时，`Overlay` 上还会记一个 `sourceSurface`，用来区分触发节奏：聊天室点发送、单条删除或重试时立刻发远端；编辑器里连续打字则先快速落本地盘，等停笔静默一段时间再合批发送，把高频击键压缩成极少的网络请求。
+
+### Undo / Redo 不碰网络
+
+操作在写进 `Overlay` 的同时会推进当前会话的 `Apply History`（Undo / Redo 栈，按动作组记录一次多消息操作，不需要持久化到磁盘）。用户触发撤销或重做时，只需**把动作组逆向或正向回放回 `Overlay`**，网络层不用单独写反向接口，后面的同步循环会自动接管收敛：
+
+- **刚插入一条负 key 消息，还没发出去就 Undo：** `desiredMessage` 变成 `null`，同步时直接丢弃这个 Overlay，零请求。
+- **刚插入的消息已经发出去、还在等回包时 Undo：** 界面立刻隐藏，在途请求继续用原 `clientId` 换回正式 `messageId`；一旦拿到权威身份，同步循环发现期望态仍是 `null`，自动接续发出 `delete`。
+- **已经在服务端删除的消息被 Undo：** `desiredMessage` 从 `null` 变回有内容，后面的 Reconcile 会自动把它识别成 `restore`，恢复原来的 `messageId`（不用新建一条内容相同但 ID 不同的替身消息）；如果 Undo 后又改了正文，则在 `restore` 成功后继续串行 `update`。
+
+任何同步阶段甚至网络失败、冲突期间，编辑和 Undo / Redo 都保持可用，不锁文档。
+
+## 五、Reconcile：把累积操作压成最小化 HTTP Patch
+
+为什么同步器不直接把用户历史点过的 `op` 流水一条条重放给服务端？因为两个很现实的原因：
+
+1. **过去的状态不可靠：** 用户几秒内可能连续做 `insert -> 改字 -> 改角色 -> delete`，中间态没有任何发往服务端的价值，真正有意义的只有**此刻最新的期望态**和**当前权威态**之间的差值。
+2. **批处理降开销：** 一段时间里累积的一组操作，完全可以收敛成一次最小化的 HTTP Patch 请求，SQLite 里每条消息也只需要存一份当前 `Overlay`。
+
+当同步器准备发请求时，会像 React Reconcile 一样，拿 `Overlay.desiredMessage` 和 `Authority` 做一次纯推导，算出当前唯一有效的转换操作：
+
+```mermaid
+flowchart TD
+    A["messageKey < 0 ?"] -->|yes| A1["desire == null ?"]
+    A1 -->|yes| N0["return null (未发出即撤销，零请求)"]
+    A1 -->|no| INS["op = insert"]
+    A -->|no| B["authority 存在 ?"]
+    B -->|no| N1["return null (权威已确认不存在，无需更新)"]
+    B -->|yes| C["authority.isActive ?"]
+    C -->|no| D["desire == null ?"]
+    D -->|yes| N2["return null (已删除，不用更新)"]
+    D -->|no| RST["op = restore (恢复原 messageId)"]
+    C -->|yes| E["desire == null ?"]
+    E -->|yes| DEL["op = delete"]
+    E -->|no| F["内容逐字段比较"]
+    F -->|仅 position 不同| MOV["op = move"]
+    F -->|完全相等| N3["return null (无变化)"]
+    F -->|其他字段不同| UPD["op = update"]
+```
+
+之所以要把有效操作精确区分成 `insert / update / delete / restore / move`，是因为它们后面的请求构造、回写匹配和失败补偿都不一样：
+
+| op | 请求携带关键字段 | 回写命中条件 |
+| --- | --- | --- |
+| `insert` | `clientId`（无 `messageId` / `expectedSyncId`） | 用 `clientId` 完成本地负 key 到正式 `messageId` 的身份提升 |
+| `update` | `messageId` + `expectedSyncId` + 目标内容 | 权威消息仍 active，且规范化内容与目标一致 |
+| `delete` | `messageId` + `expectedSyncId` | 权威状态变为非 active |
+| `restore` | `messageId` + `expectedSyncId` | 服务端恢复同一条软删除记录并推进 `syncId` |
+| `move` | `messageId` + `expectedSyncId` + 新 `position` | 权威消息仍 active，且位置与目标 `position` 一致 |
+
+## 六、请求进入 Cell 后的状态与异常分流
+
+确定 `op` 之后，构造不可变的 `Attempt`，挂到对应 `Cell.inFlight` 上发出 HTTP 请求。发出去之后会有三种走向：
+
+```mermaid
+flowchart TD
+    REQ["请求状态 (Cell)"] --> REJ["reject"]
+    REQ --> RES["resolve"]
+    REQ --> PRO["processing -> timeout"]
+
+    REJ --> ERR["network / 5xx error"] --> NET["记录失败，保留本地期望"]
+    REJ --> BIZ["server reject (业务拒绝)"] --> CLR["清理或回滚并提示失败"]
+
+    RES --> AQ["AuthorityQueue (串行队列)"]
+
+    PRO -->|"进入 uncertainAttempt: insert (无 messageId)"| RETRY["带原 clientId 重放 (查询 + 执行二合一)"]
+    PRO -->|"进入 uncertainAttempt: 其他操作 (已有 messageId)"| DIFF["增量补拉对账 (以在途 Attempt 为基准裁决)"] --> AQ
+```
+
+这里最容易想偏的是 **`processing -> timeout`**（包括断网、响应丢失）：它不能直接判失败，因为请求可能已经在服务端落库了，只是回执丢了。
+
+而且三类操作的超时补偿不能强行拧成一套统一重试，因为它们跟服务端交换的东西天生不对称：**`insert` 换的是身份，`update / move / restore` 换的是版本，`delete` 换的是可见性。**
+
+- **`insert` 超时，带原 `clientId` 直接重放：** 此时客户端还没有服务端分配的 `messageId`，无法按 ID 去增量流里认领自己的消息（按正文相似度猜会误认两条正文相同的发言）。带着原 `clientId` 重放，服务端靠短期幂等表识别：还没写就正常执行，正在执行就稍后再查，已经写完就把同一条消息的 `messageId` 返回来，一次请求把“查询 + 执行”合二为一。这一步目标非常纯粹：**只面向权威身份的获取。**
+- **`update / move / restore` 超时，走增量补拉对账：** 已有 `messageId` 的操作不能盲目重发（既可能因为 `expectedSyncId` 过期被 CAS 拒绝，也可能在多次交错操作后语义走样）。这里先从发送前的房间水位做一次增量补拉，补拉时**不默认把拉回来的变更算成自己写的**，然后拿着当时发出去的不可变 `Attempt`（它的目标内容和 `expectedSyncId`，跟此刻用户可能已经改掉的 `Overlay` 分开）去比对最新权威：命中目标就按正常因果推进；版本已经前进且内容不同就直接判冲突；版本没动或补拉失败，则保留 `uncertainAttempt` 和本地期望，转网络失败态。
+- **`delete` 超时，显式区分“确定没删掉”和“结果仍未知”：** 删除操作在界面上会立刻让消息消失，不留占位。只有当补拉成功、确认权威消息依然留在服务端时，才移除 `null` Overlay 把消息恢复出来并提示一次；如果补拉本身也因断网失败，此时结果仍是未知，绝不能把消息弹回界面误导用户重删，而是保持不可见并阻塞后续写入，等恢复联机后的普通增量同步再自动对账结算。
+
+而 `reject` 要分清网络/系统异常和业务拒绝：前者保留本地期望等待恢复；业务明确拒绝（如无权限或校验失败）则停止重试，写类操作保留用户草稿并标记拒绝，删除类操作直接恢复原权威消息。
+
+## 七、AuthorityQueue 串行回写与两道闸冲突判定
+
+到这里，服务端的权威消息可能同时从三个异步渠道进来：HTTP 回写 `resolve`、超时后的增量补拉、WebSocket 实时推送。它们全部统一送进 **`AuthorityQueue` 串行队列**，逐条更新权威态、做冲突判定。
+
+### 为什么不能只看版本号或消息来源判冲突
+
+服务端做冲突检测很简单：只要收到的写请求携带的 `expectedSyncId` 落后于当前 `syncId`，就是乐观锁冲突，直接拒绝覆盖。
+
+但客户端的冲突判定复杂得多。不能靠“来源是 WS 还是 HTTP”来猜（WS 推下来的也可能是自己刚写成功的广播），也不能一看到“旧版本号”或“服务端内容和本地不一样”就判冲突（正常的重发、迟到回包、边同步边继续打字都会导致两者不等）。
+
+所以客户端退回到最本质的因果语义，只问两个问题：
+
+```mermaid
+flowchart TD
+    IN["AuthorityQueue 收到 server message"] --> PROM["若为 insert 命中 clientId<br/>先完成负 key -> messageId 身份提升"]
+    PROM --> Q1{"Overlay.desire === server message ?"}
+    Q1 -->|是| OK["OK：期望已达成"]
+    OK --> APPLY["更新权威态、syncId、清理 Overlay、刷新 UI"]
+
+    Q1 -->|否| Q2{"匹配 attemptId / clientId / 请求目标 / uncertainAttempt ?"}
+    Q2 -->|是| STALE["单纯是本机早先发出的过时回包，不冲突<br/>推进基线，保留新 Overlay，触发下一轮 Sync"]
+    Q2 -->|否| CONF["外部并发更新导致不一致 -> 判定冲突<br/>停止重试，保留双方版本交由用户裁决"]
+```
+
+1. **第一道闸：服务端状态是否已经符合本地期望（`Overlay.desire === server message`）？**
+   符合就直接算 OK。不管这条消息是从哪条通道来的，结果已经和用户想要的一致，推进权威态和 `syncId`、清掉对应 `Overlay`、刷新 UI。
+2. **第二道闸：不符合期望时，它是不是本机早先发出的中间结果？**
+   拿它和当前挂在 `Cell` 里的 `Attempt`（包括在途的 `inFlight` 和早先超时留下的 `uncertainAttempt`）做因果归因：显式关联的 `attemptId`、`insert` 的 `clientId`，或者权威内容恰好命中了那次尝试的目标载荷。
+   如果命中了，说明**单纯是过时回包，不算冲突**（用户在请求在途时又继续改了 `Overlay`）。此时只推进权威基线和 `baseAuthoritySyncId`，界面继续显示最新的 `Overlay`，紧接着基于新基线触发下一轮 Sync。
+3. **两道闸都没过：真正冲突。**
+   既不符合当前期望，也不是自己早先发出的中间结果，说明被外部并发改掉了。此时停止自动重试，标记冲突，并把服务端最新事实和用户本地意图同时保留下来交由 UI 裁决。用户如果选择“保留本地”，同样要带着刚刚看到的云端版本号发起条件写入，避免覆盖掉点击之前云端又产生的新变化。
+
+这一轮结算完，更新 `syncId` 和 UI；如果 `Overlay` 里还有未同步的新期望，自动触发下一轮 Sync，后台同步循环继续把状态往服务端收敛。
+
+## 八、四个 ID 与五条产品保证
+
+回头看，这套 `MessageRuntime` 其实是把同步里的复杂度拆给了四个 ID 字段：
+
+- **负数 `messageKey`：** 区分“尚未拿到服务端身份的本地新增”和“已有权威身份的消息”，并在身份提升后稳定前端渲染 key。
+- **`clientId`：** 解决新增请求响应丢失时的幂等重放与本地身份提升。
+- **`attemptId`（与不可变 `Attempt` 快照）：** 区分“自己早先发出的过时回包”和“外部并发更新”。
+- **`syncId`（与 `expectedSyncId` / `baseAuthoritySyncId`）：** 同时扛住房间增量同步水位和服务端乐观锁。
+
+整个运行时最终要兑现的，其实就是五条很朴素的保证：**不丢用户修改、不污染服务端事实、单消息不并发乱写、不把网络超时误判成失败、最终能够收敛或明确报冲突。**

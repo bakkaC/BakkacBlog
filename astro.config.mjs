@@ -46,11 +46,10 @@ export default defineConfig({
       },
     },
     optimizeDeps: {
-      // Keep the shader package in the prebundle so mid-session HMR cannot
-      // drop `@paper-design_shaders-react.js` and leave islands with a 504
-      // "Outdated Optimize Dep" (which then cascades into `_jsxDEV is not a
-      // function` on HomePage).
-      include: ['@paper-design/shaders-react', 'react', 'react-dom', 'react/jsx-dev-runtime'],
+      // Keep the shader package and mermaid in the prebundle so mid-session HMR
+      // cannot drop their optimized chunks and leave pages with a 504
+      // "Outdated Optimize Dep".
+      include: ['@paper-design/shaders-react', 'mermaid', 'react', 'react-dom', 'react/jsx-dev-runtime'],
     },
   },
   markdown: {

@@ -3,10 +3,10 @@ title: "读与写：case-post-counter"
 description: "以帖子计数为例，整理读写 workload、counter 解耦、Redis 同步与一致性取舍。"
 date: 2026-05-28T22:01
 tags: [后端, Redis, 计数系统, 一致性]
-parent: 后端学习 from zero
+parent: 后端笔记
 ---
 
-> 上级：[[后端学习 from zero]]
+> 上级：[[后端笔记]]
 
 读和写是分析 workload 的常见角度。计数逻辑尤其适合用这个角度看。设计复杂度应该由业务规模、一致性要求和访问模式决定，而不是默认按最高并发场景设计。
 
