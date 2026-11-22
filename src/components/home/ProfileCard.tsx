@@ -860,14 +860,14 @@ export function ProfileCard({
           )}
       <span className="pointer-events-none absolute right-6 top-6 z-30 h-6 w-6 border-r-2 border-t-2 border-slate-900" />
       <span className="pointer-events-none absolute left-6 bottom-6 h-6 w-6 border-l-2 border-b-2 border-slate-900" />
-      {/* Bottom-right: 馬鹿 seal instead of the L-corner mark. */}
+      {/* Bottom-right: 「博客」in the original seal frame (no trailing period). */}
       <img
-        src={`${baseUrl}vectors/malu-seal.svg`}
+        src={`${baseUrl}vectors/blog-wordmark.svg`}
         alt=""
         aria-hidden="true"
         draggable={false}
-        width={200}
-        height={100}
+        width={37}
+        height={19}
         className="pointer-events-none absolute right-5 bottom-4.5 z-30 h-5 w-auto select-none md:right-3 md:bottom-2 md:h-4.5 lg:right-6 lg:bottom-5 lg:h-6"
       />
       <div className="relative z-0 top-28 w-full md:top-32 md:max-w-xs text-black md:shrink-0">
