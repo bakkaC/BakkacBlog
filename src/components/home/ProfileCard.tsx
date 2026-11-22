@@ -62,6 +62,14 @@ interface ProfileCardProps {
   baseUrl: string;
   accordionLatest: HomeAccordionLatestByCollection;
   onFoldChange?: (folded: boolean) => void;
+  /**
+   * `backdrop` renders a frozen open desktop sheet for the ambient bloom —
+   * no boot intro, no fold UI, no physics, no conflicting ids.
+   */
+  variant?: 'live' | 'backdrop';
+  /** Controlled accordion index; when set, the bloom can mirror the live card. */
+  activeIndex?: number;
+  onActiveIndexChange?: (index: number) => void;
 }
 
 /**
@@ -84,6 +92,16 @@ const ACCENT_TINT_LIGHTNESS = '68%';
 const ACCENT_TINT_LIGHTNESS_YELLOW = '78%';
 const accentTint = (tint: { hue: string; chroma: string; lightness?: string }) =>
   `oklch(${tint.lightness ?? ACCENT_TINT_LIGHTNESS} ${tint.chroma} ${tint.hue})`;
+
+/** Poster bleed type — same hue as the badge, slightly denser than the badge. */
+const ACCENT_TYPE_LIGHTNESS = '62%';
+const ACCENT_TYPE_LIGHTNESS_YELLOW = '78%';
+const accentTypeTint = (tint: { hue: string; chroma: string; lightness?: string }) =>
+  `oklch(${
+    tint.lightness === ACCENT_TINT_LIGHTNESS_YELLOW
+      ? ACCENT_TYPE_LIGHTNESS_YELLOW
+      : ACCENT_TYPE_LIGHTNESS
+  } ${tint.chroma} ${tint.hue})`;
 
 /**
  * Fakes a paperclip clamped onto the panel's top edge: the back wires are
@@ -242,6 +260,7 @@ function DogEarMark({
         aria-hidden="true"
       >
         <path
+          className="profile-card-crease-dash"
           d={isTopLeft ? 'M0 100 L100 0 L100 100 Z' : 'M0 0 L100 100 L0 100 Z'}
           fill="none"
           stroke="currentColor"
@@ -277,7 +296,15 @@ function ProfileCardBackWipMark({ className = '' }: { className?: string }) {
   );
 }
 
-export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileCardProps) {
+export function ProfileCard({
+  baseUrl,
+  accordionLatest,
+  onFoldChange,
+  variant = 'live',
+  activeIndex: activeIndexProp,
+  onActiveIndexChange,
+}: ProfileCardProps) {
+  const isBackdrop = variant === 'backdrop';
   const [folded, setFolded] = useState(false);
   /*
     After the 3D leaf lands, raise the residual sheet and peel the top-right
@@ -314,7 +341,12 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
   const [cardScale, setCardScale] = useState(PROFILE_CARD_SCALE_MOBILE);
   /** `md+` keeps the underlay stack + half-fold; below that is upright full-card flip. */
   const [isMdUp, setIsMdUp] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(2);
+  const [activeIndexState, setActiveIndexState] = useState(2);
+  const activeIndex = activeIndexProp ?? activeIndexState;
+  const setActiveIndex = (index: number) => {
+    onActiveIndexChange?.(index);
+    if (activeIndexProp === undefined) setActiveIndexState(index);
+  };
   const labelTransform = useProfileLabelTransform();
   const fallingLabels = [
     'UI/UX',
@@ -415,6 +447,13 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
   }, [folded, onFoldChange]);
 
   useEffect(() => {
+    if (isBackdrop) {
+      // Backdrop always paints the desktop open sheet; bloom CSS owns scale.
+      setIsMdUp(true);
+      setCardScale(1);
+      setStageReady(true);
+      return;
+    }
     const media = window.matchMedia(PROFILE_CARD_SCALE_MQ);
     const sync = () => {
       setIsMdUp(media.matches);
@@ -423,7 +462,7 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
     sync();
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
-  }, []);
+  }, [isBackdrop]);
 
   /*
     `transform: scale` does not shrink layout box. Measure the unscaled card and
@@ -594,6 +633,8 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
     2. Play — once `bakkac:boot-ready` fires, run the unfold demo.
   */
   useLayoutEffect(() => {
+    if (isBackdrop) return;
+
     const md = window.matchMedia(PROFILE_CARD_SCALE_MQ).matches;
     setIsMdUp(md);
     setCardScale(md ? PROFILE_CARD_SCALE_DESKTOP : PROFILE_CARD_SCALE_MOBILE);
@@ -612,10 +653,10 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
     setEarOpen(true);
     setFoldSettled(true);
     setStageReady(true);
-  }, []);
+  }, [isBackdrop]);
 
   useEffect(() => {
-    if (prefersReducedMotion()) return;
+    if (isBackdrop || prefersReducedMotion()) return;
 
     let cancelled = false;
     const md = window.matchMedia(PROFILE_CARD_SCALE_MQ).matches;
@@ -671,46 +712,144 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
     finishUnfoldReveal();
   };
 
-  const renderCardInterior = (opts: { motion: boolean; clipPrefix: string; showIllustration?: boolean }) => (
+  const renderCardInterior = (opts: {
+    motion: boolean;
+    clipPrefix: string;
+    showIllustration?: boolean;
+    /** Drop bio / links / wordmark — used by the ambient bloom clone. */
+    hideCopy?: boolean;
+  }) => (
     <>
           <DogEarMark corner="top-left" />
+          {/*
+            Poster type (desktop): stays mounted through fold/ear so it rides
+            with the sheet instead of blinking with leftEarOpen.
+          */}
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 z-0 hidden overflow-visible md:block"
+            style={{
+              width: 'min(70%, 28rem)',
+              color: accentTypeTint(activeTint),
+            }}
+            aria-hidden="true"
+          >
+            <span
+              className="absolute top-0 left-0 font-sans text-[clamp(4.5rem,14vw,9rem)] font-black uppercase leading-none tracking-tighter"
+              style={{
+                /* Nudge ~1 glyph up so the lead letter bleeds past the top edge. */
+                transform: 'translateX(0.5em) translateY(-0.85em) rotate(90deg)',
+                transformOrigin: 'top left',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {`blog${accordionItems[activeIndex].title}`}
+            </span>
+            <span
+              className="absolute top-26 left-[4.75rem] inline-flex items-center gap-1.5 antialiased lg:top-34 lg:left-[5.5rem]"
+              style={{
+                /* Same top as `.profile-card-copy` so it lines up with the bio. */
+                transform: 'rotate(90deg)',
+                transformOrigin: 'top left',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span
+                className="inline-flex items-center px-1 py-px font-sans text-[9px] font-extrabold leading-none tracking-wide text-white lg:text-[10px]"
+                style={{ backgroundColor: accentTypeTint(activeTint) }}
+              >
+                {`#${String(accordionItems[activeIndex].id).padStart(2, '0')}`}
+              </span>
+              <span className="font-sans text-[11px] font-extrabold uppercase leading-none tracking-wide lg:text-xs">
+                {accordionItems[activeIndex].title}
+              </span>
+            </span>
+          </div>
           {/* Wordmark rides with the sheet so it folds away instead of lingering on the page. */}
-          <PostMark className="pointer-events-none absolute left-22 top-4 z-20 w-28 translate-x-0 text-slate-900 sm:left-26 sm:top-6 sm:w-32 md:left-28 md:top-5 md:w-32 lg:left-36 lg:top-8 lg:w-44" />
+          {/*
+            Wordmark + bio/links share the same left edge so contact lines
+            align with 「博客」instead of sitting inset under the sheet padding.
+          */}
+          {opts.hideCopy ? null : (
+            <PostMark className="pointer-events-none absolute left-22 top-4 z-20 w-28 translate-x-0 text-slate-900 sm:left-26 sm:top-6 sm:w-32 md:left-28 md:top-5 md:w-32 lg:left-36 lg:top-8 lg:w-44" />
+          )}
+          {/*
+            Desktop only: absolute copy aligned with 「博客」. Mobile keeps the
+            original in-flow block beside the date label (see below).
+          */}
+          {opts.hideCopy ? null : (
+            <div className="profile-card-copy absolute left-28 top-25 z-10 hidden w-80 flex-col items-start gap-2 text-black md:flex lg:left-36 lg:top-32 lg:w-104">
+              <div className="max-w-52 lg:max-w-60">
+                <p className="pb-4 text-xs leading-5 lg:text-sm lg:leading-6">
+                  我是马鹿🫎，对 AI Agent、全栈开发、设计和各种知识都感兴趣。
+                  爱好是ACGN，音乐和影像，也会在这里记录我的思考。
+                </p>
+              </div>
+              <a
+                href="https://github.com/bakkaC"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-mono text-[10px]"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true">
+                  <path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z" />
+                </svg>
+                https://github.com/bakkaC
+              </a>
+              <div className="inline-flex items-center gap-1 font-mono text-[10px] tracking-wider">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"></path></svg>
+                althorchxr@gmail.com
+              </div>
+            </div>
+          )}
       <span className="pointer-events-none absolute right-6 top-6 z-30 h-6 w-6 border-r-2 border-t-2 border-slate-900" />
       <span className="pointer-events-none absolute left-6 bottom-6 h-6 w-6 border-l-2 border-b-2 border-slate-900" />
-      <span className="pointer-events-none absolute right-6 bottom-6 h-6 w-6 border-r-2 border-b-2 border-slate-900" />
+      {/* Bottom-right: 馬鹿 seal instead of the L-corner mark. */}
+      <img
+        src={`${baseUrl}vectors/malu-seal.svg`}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        width={200}
+        height={100}
+        className="pointer-events-none absolute right-5 bottom-4.5 z-30 h-5 w-auto select-none md:right-3 md:bottom-2 md:h-4.5 lg:right-6 lg:bottom-5 lg:h-6"
+      />
       <div className="relative z-0 top-28 w-full md:top-32 md:max-w-xs text-black md:shrink-0">
-        <div className="relative z-10 -mt-10 mb-20 flex flex-col items-start gap-2 md:absolute md:mt-0 md:-top-52 md:left-0 md:mb-0 md:w-[20rem] lg:-top-60 lg:w-104">
-          <div className="max-w-xs md:max-w-60 lg:max-w-xs">
-            <p className="text-xs pb-4 text-slate-800 md:text-xs md:leading-5 lg:text-sm lg:leading-6">
-              我是马鹿🫎，对 全栈开发、设计、AI Agent 和各种知识都感兴趣。
-              爱好是ACGN，音乐和影像，也会在这里记录我的思考。
-            </p>
+        {/* Mobile original: in-flow bio above the date label. Hidden from md up. */}
+        {opts.hideCopy ? null : (
+          <div className="relative z-10 -mt-10 mb-20 flex flex-col items-start gap-2 md:hidden">
+            <div className="max-w-xs">
+              <p className="pb-4 text-xs text-slate-800">
+                我是马鹿🫎，对 AI Agent、全栈开发、设计和各种知识都感兴趣。
+                爱好是ACGN，音乐和影像，也会在这里记录我的思考。
+              </p>
+            </div>
+            <a
+              href="https://github.com/bakkaC"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-mono text-[10px]"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true">
+                <path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z" />
+              </svg>
+              https://github.com/bakkaC
+            </a>
+            <div className="inline-flex items-center gap-1 tracking-wider font-mono text-[10px]">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="#000000" viewBox="0 0 256 256" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"></path></svg>
+              althorchxr@gmail.com
+            </div>
           </div>
-          <a
-            href="https://github.com/bakkaC"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 font-mono text-[10px]"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true">
-              <path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z" />
-            </svg>
-            https://github.com/bakkaC
-          </a>
-          <div className="inline-flex items-center gap-1 tracking-wider font-mono text-[10px]">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="#000000" viewBox="0 0 256 256"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"></path></svg>
-            althorchxr@gmail.com
+        )}
+        {opts.hideCopy ? null : (
+          <div className="absolute z-10 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px]">
+            Today is a beautiful day
           </div>
-        </div>
-        <div className="absolute z-10 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px]">
-          Today is a beautiful day
-        </div>
+        )}
         <div className="absolute z-0 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px]">
           {opts.showIllustration !== false ? (
             <ProfileIllustration
               baseUrl={baseUrl}
-              className="pointer-events-none absolute z-0 aspect-316/211 h-auto w-36 translate-x-52 translate-y-2 md:w-[clamp(10rem,18vw,15rem)] md:translate-x-48 md:translate-y-2 lg:translate-x-88 lg:translate-y-2"
+              className="pointer-events-none absolute z-0 aspect-316/211 h-auto w-36 translate-x-52 translate-y-2 md:w-[clamp(10rem,18vw,15rem)] md:translate-x-60 md:translate-y-2 lg:translate-x-80 lg:translate-y-2"
             />
           ) : null}
         </div>
@@ -801,7 +940,9 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
                   src={item.art}
                   alt=""
                   className="h-full w-full object-contain"
-                  {...(index === activeIndex ? { 'data-boot-critical': '' } : {})}
+                  {...(!isBackdrop && index === activeIndex
+                    ? { 'data-boot-critical': '' }
+                    : {})}
                 />
                 {/*
                   Match `text.svg`: script topic sits under the caption block
@@ -820,13 +961,17 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
                       height: '200%',
                       opacity: 1,
                     }}
-                    {...(index === activeIndex ? { 'data-boot-critical': '' } : {})}
+                    {...(!isBackdrop && index === activeIndex
+                      ? { 'data-boot-critical': '' }
+                      : {})}
                   />
                   <img
                     src={item.captionArt}
                     alt={item.captions.join(', ')}
                     className="relative z-10 block h-auto w-full"
-                    {...(index === activeIndex ? { 'data-boot-critical': '' } : {})}
+                    {...(!isBackdrop && index === activeIndex
+                      ? { 'data-boot-critical': '' }
+                      : {})}
                   />
                 </div>
               </div>
@@ -947,11 +1092,28 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
     motion: boolean;
     clipPrefix: string;
     showIllustration?: boolean;
+    hideCopy?: boolean;
   }) => (
     <div className="profile-card-sheet relative flex w-full flex-col items-center gap-20 overflow-visible bg-white p-12 md:flex-row md:flex-nowrap md:items-center md:justify-between md:gap-8 md:p-8 lg:gap-12 lg:p-16">
       {renderCardInterior(opts)}
     </div>
   );
+
+  if (isBackdrop) {
+    return (
+      <div
+        className="profile-card-stage profile-card-stage--left-ear-open pointer-events-none w-full select-none"
+        aria-hidden="true"
+      >
+        {renderFrontSheet({
+          motion: false,
+          clipPrefix: 'backdrop-',
+          showIllustration: true,
+          hideCopy: true,
+        })}
+      </div>
+    );
+  }
 
   return (
     /*
@@ -1025,20 +1187,6 @@ export function ProfileCard({ baseUrl, accordionLatest, onFoldChange }: ProfileC
                   clipPath: 'polygon(100% 0, 100% 100%, 0 100%)',
                 }}
               />
-              <svg
-                className="absolute top-0 left-0 z-10 text-zinc-300"
-                style={{ width: 'var(--cut-size)', height: 'var(--cut-size)' }}
-                viewBox="0 0 100 100"
-              >
-                <path
-                  d="M0 100 L100 0 L100 100 Z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="3"
-                  strokeDasharray="6 4"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
             </div>
           ) : null}
 

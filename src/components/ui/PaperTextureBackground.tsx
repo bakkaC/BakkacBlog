@@ -7,6 +7,9 @@ import { usePaperTextureReveal } from '../../lib/use-paper-texture-reveal';
  * Same shader and tuning as the home page — only the paper/shadow tint differs,
  * so each page can sit on its own accent colour. Both call sites must keep
  * importing the same `PaperTexture` symbol so Vite emits one shared chunk.
+ *
+ * Sized as a fixed viewport layer (see `.paper-texture-background`): folder
+ * expands must not resize this canvas.
  */
 export default function PaperTextureBackground() {
   const { ref, revealed } = usePaperTextureReveal();

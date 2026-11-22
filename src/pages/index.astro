@@ -70,6 +70,8 @@ const categories = tagBuckets.slice(0, 28).map((bucket) => ({
       Flat `#F4F4F4` wash covers the gap until the shader paints.
     */}
     <HomePaperTexture client:load />
+    {/* Match collection pages' white viewport frame; homepage only from lg up. */}
+    <div aria-hidden="true" class="viewport-frame hidden lg:block" />
     <HomePage
       baseUrl={baseUrl}
       latestPosts={latestPosts}

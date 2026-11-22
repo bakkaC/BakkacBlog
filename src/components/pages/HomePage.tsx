@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Categories } from '../home/Categories';
+import HomeCardBackdrop from '../home/HomeCardBackdrop';
 import { LatestPosts } from '../home/LatestPosts';
 import { ProfileCard } from '../home/ProfileCard';
 import type {
@@ -13,6 +14,8 @@ interface HomePageProps {
   latestPosts: HomePostItem[];
   accordionLatest: HomeAccordionLatestByCollection;
   categories: HomeCategoryItem[];
+  /** Mount the ambient underlay bloom (homepage + tuner). */
+  showBackdrop?: boolean;
 }
 
 export default function HomePage({
@@ -20,6 +23,7 @@ export default function HomePage({
   latestPosts,
   accordionLatest,
   categories,
+  showBackdrop = true,
 }: HomePageProps): ReactNode {
   return (
     <>
@@ -27,9 +31,11 @@ export default function HomePage({
         Temporarily off so we can judge the page without the foliage gobo /
         key-light wash. Restore `home-leaf-shadow` + `home-light-wash` when done.
       */}
+      {showBackdrop ? <HomeCardBackdrop baseUrl={baseUrl} /> : null}
       <section className="relative z-10 px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12">
-        <div className="relative z-10 mx-auto max-w-7xl">
-          <div className="relative overflow-visible [--cut-size:72px] md:[--cut-size:88px] lg:[--cut-size:120px]">
+        {/* Cap the whole homepage composition at 6xl; Latest/Categories sit under the card. */}
+        <div className="relative z-10 mx-auto max-w-6xl">
+          <div className="profile-card-stage-wrap relative overflow-visible [--cut-size:72px] md:[--cut-size:88px] lg:[--cut-size:120px]">
             <ProfileCard baseUrl={baseUrl} accordionLatest={accordionLatest} />
           </div>
 

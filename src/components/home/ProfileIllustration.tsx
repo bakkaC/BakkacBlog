@@ -18,7 +18,7 @@ export function ProfileIllustration({ baseUrl, className }: ProfileIllustrationP
         fetchPriority="high"
         decoding="async"
         data-boot-critical=""
-        className="pointer-events-none absolute max-w-none"
+        className="pointer-events-none absolute max-w-none md:blur-[0.5px]"
         style={{
           left: '-29.4%',
           top: '-213.7%',

@@ -12,18 +12,21 @@ export function Categories({ categories }: CategoriesProps) {
         <span className="h-px flex-1 bg-slate-300" />
       </div>
 
-      <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-sm leading-7 text-slate-700">
-        {categories.map((category) => (
-          <a
-            key={category.tag}
-            href={category.href}
-            className="inline-flex items-baseline gap-2 transition-colors hover:text-slate-950"
-          >
-            <span className="font-medium">#{category.tag}</span>
-            <span className="text-xs text-slate-400">{category.count}</span>
-          </a>
-        ))}
+      <div className="mt-5 max-h-72 overflow-y-auto overscroll-contain">
+        <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[13px] leading-5 text-slate-700">
+          {categories.map((category) => (
+            <a
+              key={category.tag}
+              href={category.href}
+              className="inline-flex items-baseline gap-1.5 transition-colors hover:text-slate-950"
+            >
+              <span className="font-medium">#{category.tag}</span>
+              <span className="text-[11px] text-slate-400">{category.count}</span>
+            </a>
+          ))}
+        </div>
       </div>
+      <div className="mt-5 h-px bg-slate-300" aria-hidden="true" />
     </section>
   );
 }

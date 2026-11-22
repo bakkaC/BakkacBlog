@@ -8,6 +8,9 @@ import { usePaperTextureReveal } from '../../lib/use-paper-texture-reveal';
  *
  * Must import the same `PaperTexture` symbol as `PaperTextureBackground` so
  * Vite still emits one shared chunk.
+ *
+ * Sized as a fixed viewport layer (see `.homepage-paper-texture-layer`) so the
+ * canvas does not scroll or resize with page content.
  */
 export default function HomePaperTexture(): ReactNode {
   const paper = usePaperTextureReveal();
@@ -38,7 +41,7 @@ export default function HomePaperTexture(): ReactNode {
       colorBack="#00000000"
       colorPaper="#FFFFFFC2"
       colorShadow="#CCCCCC66"
-      className="paper-texture-reveal absolute inset-0 z-0 h-full w-full bg-[#F4F4F4]"
+      className="paper-texture-reveal homepage-paper-texture-layer"
       style={{ opacity: paper.revealed ? undefined : 0 }}
     />
   );

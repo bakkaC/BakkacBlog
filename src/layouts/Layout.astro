@@ -132,11 +132,17 @@ const navLinks = navCandidates.map((link) => {
         ~90KB of CSS. High-priority image preloads used to starve even that
         path and leave cold visits with no loader animation.
       */}
-      <meta name="theme-color" content="#ececee" />
+      <meta name="theme-color" content="#ffffff" />
       <style is:inline>
+        /*
+          Keep html/body on the real page colour (white). The boot veil alone
+          owns the grey sheet — painting grey onto html/body as an inline
+          style permanently overrides Tailwind `bg-background`, which made
+          article pages look washed-out grey after the veil dismissed.
+        */
         html,
         body {
-          background: #ececee;
+          background: #ffffff;
         }
         .boot-veil {
           position: fixed;
@@ -307,14 +313,22 @@ const navLinks = navCandidates.map((link) => {
       </div>
       <header class="sticky top-0 z-50 bg-background/80 backdrop-blur">
         <div class="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-4">
-          <a href={homeHref} class="inline-flex items-center gap-3 font-sans text-base font-bold sm:text-lg">
+          <a
+            href={homeHref}
+            class="inline-flex items-center gap-3 font-sans text-base font-bold sm:text-lg"
+            aria-label={siteName}
+          >
             <img
               src={navAvatarSrc}
               alt=""
               aria-hidden="true"
               class="h-8 w-8 rounded-full object-cover ring-1 ring-slate-200"
             />
-            <span>{siteName}</span>
+            {/*
+              Mobile: drop the wordmark so the brand never wraps beside nav
+              links — avatar alone carries the home control.
+            */}
+            <span class="hidden sm:inline">{siteName}</span>
           </a>
           <nav class="font-sans flex items-center gap-6 text-xs font-medium md:text-sm">
             {navLinks.map((link) => (

@@ -1,0 +1,86 @@
+/*
+  Tunable via `--hcb-*` on `.home-card-backdrop`.
+  Base = phone; md+ uses the tuned bloom.
+*/
+.home-card-backdrop {
+  --hcb-top: 42%;
+  --hcb-left: 50%;
+  --hcb-width: min(92vw, 72rem);
+  --hcb-scale: 1;
+  --hcb-rotate: 1deg;
+  --hcb-blur: 14px;
+  --hcb-opacity: 0.9;
+  --hcb-blend: normal;
+  --hcb-tx: -50%;
+  --hcb-ty: -50%;
+
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: var(--hcb-blend);
+}
+
+@media (min-width: 768px) {
+  .home-card-backdrop {
+    --hcb-top: 51%;
+    --hcb-left: 50%;
+    --hcb-width: min(100vw, 72rem);
+    --hcb-scale: 1.7;
+    --hcb-rotate: 1deg;
+    --hcb-blur: 1.5px;
+    --hcb-opacity: 0.8;
+    --hcb-blend: multiply;
+    --hcb-tx: -50%;
+    --hcb-ty: -50%;
+  }
+}
+
+/* Tablet: nudge the bloom right + up without changing lg. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .home-card-backdrop {
+    --hcb-left: 60%;
+    --hcb-top: 42%;
+  }
+}
+
+.home-card-backdrop__bloom {
+  position: absolute;
+  top: var(--hcb-top);
+  left: var(--hcb-left);
+  width: var(--hcb-width);
+  transform: translate(var(--hcb-tx), var(--hcb-ty)) scale(var(--hcb-scale))
+    rotate(var(--hcb-rotate));
+  filter: blur(var(--hcb-blur));
+  opacity: var(--hcb-opacity);
+  will-change: transform, filter, opacity;
+}
+
+/* Full rectangle — no dog-ear. The live underlay under the main card keeps its notch. */
+.home-card-backdrop__underlay {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  filter: drop-shadow(10px 14px 14px rgba(15, 23, 42, 0.22));
+}
+
+.home-card-backdrop__sheet {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #f4f4f5; /* zinc-100 */
+}
+
+.home-card-backdrop__lineart {
+  pointer-events: none;
+  position: absolute;
+  top: 8%;
+  left: 3%;
+  width: 46%;
+  max-width: none;
+  height: auto;
+  object-fit: contain;
+  opacity: 0.8;
+  user-select: none;
+}

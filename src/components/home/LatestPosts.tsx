@@ -4,6 +4,12 @@ interface LatestPostsProps {
   posts: HomePostItem[];
 }
 
+/** Drop folder prefixes from content ids used as titles (`dir/leaf` → `leaf`). */
+function articleTitle(title: string): string {
+  const slash = title.lastIndexOf('/');
+  return slash === -1 ? title : title.slice(slash + 1);
+}
+
 export function LatestPosts({ posts }: LatestPostsProps) {
   return (
     <section>
@@ -18,13 +24,14 @@ export function LatestPosts({ posts }: LatestPostsProps) {
           const hiddenCount = Math.max(post.tags.length - tags.length, 0);
           const tagText = `${tags.map((tag) => `#${tag}`).join(' · ')}${hiddenCount ? ` · +${hiddenCount}` : ''}`;
           const compactTagText = post.tags[0] ? `#${post.tags[0]}` : '';
+          const title = articleTitle(post.title);
 
           return (
             <a key={post.href} href={post.href} className="block pb-3 last:border-b-0 last:pb-0">
               <div className="flex items-baseline justify-between gap-3">
                 <div className="flex min-w-0 flex-1 items-baseline gap-2 sm:gap-3">
                   <h3 className="truncate text-base font-medium tracking-tight text-slate-950 transition-colors hover:text-slate-700">
-                    {post.title}
+                    {title}
                   </h3>
                   {compactTagText ? (
                     <span className="hidden shrink-0 whitespace-nowrap text-[11px] leading-6 text-slate-500 sm:inline md:hidden">

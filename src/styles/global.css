@@ -75,6 +75,27 @@
   }
 
   /*
+    Homepage paper wash. Same fixed-viewport sizing as `.paper-texture-background`
+    so the WebGL canvas does not grow/scroll with the page body.
+  */
+  .homepage-paper-texture-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    width: 100dvw;
+    height: 100dvh;
+    background: #f4f4f4;
+    pointer-events: none;
+  }
+
+  @supports not (height: 100dvh) {
+    .homepage-paper-texture-layer {
+      width: 100vw;
+      height: 100vh;
+    }
+  }
+
+  /*
     Left-to-right paper fold. Open: full interactive sheet. Fold: left leaf peels
     around the midline to 180°, covering the right half with a clean white back.
 
@@ -197,6 +218,17 @@
   .profile-card-stage--left-ear-open .profile-card-dog-ear-crease--top-left {
     width: var(--cut-size);
     height: var(--cut-size);
+  }
+
+  /* Marching dashes around the corner cut; one step = the `6 4` dash period. */
+  .profile-card-crease-dash {
+    animation: profile-card-crease-march 0.8s linear infinite;
+  }
+
+  @keyframes profile-card-crease-march {
+    to {
+      stroke-dashoffset: -10;
+    }
   }
 
   .profile-card-fold {
@@ -465,6 +497,9 @@
     .profile-card-mobile-back-sheet {
       transition: none;
     }
+    .profile-card-crease-dash {
+      animation: none;
+    }
     .profile-card-sheet,
     .profile-card-stage--underside-settled .profile-card-pane--right,
     .profile-card-dog-ear-tip--top-right,
@@ -483,16 +518,29 @@
     }
   }
 
+  /*
+    Collection-page paper wash. Must stay viewport-sized: if it were absolute
+    against the growing section, opening a folder would resize the WebGL canvas
+    on every height tick and hitch the page. Fixed + inset keeps the shader
+    static while the list expands underneath.
+  */
   .paper-texture-background {
-    position: absolute;
+    position: fixed;
     inset: 0;
     z-index: 0;
-    width: 100%;
-    height: 100%;
+    width: 100dvw;
+    height: 100dvh;
     background: transparent;
     mix-blend-mode: multiply;
     opacity: 0.9;
     pointer-events: none;
+  }
+
+  @supports not (height: 100dvh) {
+    .paper-texture-background {
+      width: 100vw;
+      height: 100vh;
+    }
   }
 
   .mono-latin-songti-cjk {
@@ -616,7 +664,14 @@
     font-size: 0.875rem;
   }
 
+  /*
+    White viewport matte. Top band matches the sticky header
+    (py-4 + h-8 avatar = 4rem) so the frame and nav share one height.
+  */
   .viewport-frame {
+    --viewport-frame-edge: 16px;
+    --site-header-height: 4rem;
+
     pointer-events: none;
     position: fixed;
     top: 0;
@@ -624,7 +679,10 @@
     z-index: 20;
     width: 100dvw;
     height: 100dvh;
-    border: 16px solid #fff;
+    border-style: solid;
+    border-color: #fff;
+    border-width: var(--site-header-height) var(--viewport-frame-edge)
+      var(--viewport-frame-edge) var(--viewport-frame-edge);
     will-change: transform;
     transform: translateZ(0);
   }
