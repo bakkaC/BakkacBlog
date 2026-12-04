@@ -325,7 +325,7 @@
   }
 
   /*
-    Mobile full-card flip (replaces the half-fold under 768px). Front stays in
+    Single-column full-card flip (replaces the half-fold under 1024px). Front stays in
     normal flow for height; back is absolute and rides the opposite Y face.
   */
   .profile-card-mobile-flip {

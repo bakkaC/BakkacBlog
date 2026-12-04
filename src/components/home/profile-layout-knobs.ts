@@ -17,7 +17,7 @@ export type ProfileLayoutKnobs = {
   /** Bio / links block — rem */
   bioLeft: number;
   bioTop: number;
-  /** Mobile in-flow bottom margin (rem). Unused on md/lg. */
+  /** Single-column (< lg) in-flow bottom margin (rem). Unused on lg+. */
   bioBottom: number;
   bioWidth: number;
   bioMaxWidth: number;
@@ -26,42 +26,42 @@ export type ProfileLayoutKnobs = {
   linksFontSize: number;
 };
 
-/** Settled lg panel values. */
+/** Settled lg+ desktop two-column values. */
 export const PROFILE_LAYOUT_LG: ProfileLayoutKnobs = {
-  markLeft: 8.75,
+  markLeft: 8.25,
   markTop: 1,
-  markWidth: 24,
+  markWidth: 15,
   avatarSize: 14,
   maluX: 11,
   maluY: 8.25,
   maluScale: 0.86,
-  bioLeft: 8.75,
+  bioLeft: 8.25,
   bioTop: 8.25,
   bioBottom: 0,
-  bioWidth: 20,
+  bioWidth: 15,
   bioMaxWidth: 15,
   bioFontSize: 0.875,
   bioLineHeight: 1.5,
   linksFontSize: 10,
 };
 
-/** Settled md panel values. */
+/** Settled md (768px–1023px) single-column tablet values. */
 export const PROFILE_LAYOUT_MD: ProfileLayoutKnobs = {
-  markLeft: 6.75,
-  markTop: 0.75,
-  markWidth: 24,
-  avatarSize: 9.5,
-  maluX: 7.5,
-  maluY: 5.75,
-  maluScale: 0.66,
-  bioLeft: 7,
-  bioTop: 6.25,
-  bioBottom: 0,
-  bioWidth: 21.5,
-  bioMaxWidth: 15,
-  bioFontSize: 0.8,
-  bioLineHeight: 1.35,
-  linksFontSize: 10,
+  markLeft: 6.25,
+  markTop: 0.875,
+  markWidth: 11.25,
+  avatarSize: 13.5,
+  maluX: 11.5,
+  maluY: 7.75,
+  maluScale: 0.82,
+  bioLeft: 0,
+  bioTop: -3.25,
+  bioBottom: 2,
+  bioWidth: 26,
+  bioMaxWidth: 26,
+  bioFontSize: 0.875,
+  bioLineHeight: 1.45,
+  linksFontSize: 11,
 };
 
 /**
@@ -69,11 +69,11 @@ export const PROFILE_LAYOUT_MD: ProfileLayoutKnobs = {
  * `left-22 top-4 w-60` + `-mt-10 mb-20` bio + `text-xs` / `text-[10px]` links,
  * with wordmark SVG seeded from md metrics.
  */
-/** Settled mobile panel values. */
+/** Settled mobile (<768px) single-column values. */
 export const PROFILE_LAYOUT_MOBILE: ProfileLayoutKnobs = {
   markLeft: 5.5,
   markTop: 0.75,
-  markWidth: 15,
+  markWidth: 9.375,
   avatarSize: 14,
   maluX: 12,
   maluY: 8,
@@ -106,7 +106,7 @@ export type KnobField = {
 export const PROFILE_LAYOUT_FIELDS: KnobField[] = [
   { key: 'markLeft', label: '标题 · 左', min: 0, max: 12, step: 0.25, unit: 'rem', group: 'position' },
   { key: 'markTop', label: '标题 · 上', min: 0, max: 6, step: 0.25, unit: 'rem', group: 'position' },
-  { key: 'markWidth', label: '标题 · 宽', min: 8, max: 24, step: 0.5, unit: 'rem', group: 'position' },
+  { key: 'markWidth', label: '标题 · 宽', min: 6, max: 24, step: 0.25, unit: 'rem', group: 'position' },
   { key: 'avatarSize', label: '头像 · 直径', min: 6, max: 28, step: 0.5, unit: 'vb', group: 'position' },
   { key: 'maluX', label: '马鹿 · 左右', min: 0, max: 60, step: 0.5, unit: 'vb', group: 'position' },
   { key: 'maluY', label: '马鹿 · 上下', min: 0, max: 24, step: 0.25, unit: 'vb', group: 'position' },

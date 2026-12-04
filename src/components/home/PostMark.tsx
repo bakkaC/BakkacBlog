@@ -25,7 +25,7 @@ export function PostMark({ baseUrl, className, layout, style, ...props }: PostMa
   const avatarCx = avatarR + 0.5;
   const avatarCy = avatarR + 0.5;
   const viewH = Math.max(22, avatarSize + 1, maluY + 12);
-  const viewW = Math.max(64, maluX + 42);
+  const viewW = Math.max(40, Math.ceil(maluX + 30 * maluScale + 2));
 
   return (
     <svg

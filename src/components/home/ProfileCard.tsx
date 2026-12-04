@@ -347,7 +347,7 @@ export function ProfileCard({
   const scaleRef = useRef<HTMLDivElement>(null);
   const [scaleLayoutHeight, setScaleLayoutHeight] = useState<number>();
   const [cardScale, setCardScale] = useState(PROFILE_CARD_SCALE_MOBILE);
-  /** `md+` keeps the underlay stack + half-fold; below that is upright full-card flip. */
+  /** `lg+` keeps the underlay stack + half-fold; below that is upright full-card flip. */
   const [isMdUp, setIsMdUp] = useState(false);
   const [isLgUp, setIsLgUp] = useState(false);
   const [activeIndexState, setActiveIndexState] = useState(2);
@@ -474,7 +474,7 @@ export function ProfileCard({
     const sync = () => {
       setIsMdUp(media.matches);
       setIsLgUp(lgMedia.matches);
-      setCardScale(media.matches ? PROFILE_CARD_SCALE_DESKTOP : PROFILE_CARD_SCALE_MOBILE);
+      setCardScale(lgMedia.matches ? PROFILE_CARD_SCALE_DESKTOP : PROFILE_CARD_SCALE_MOBILE);
     };
     sync();
     media.addEventListener('change', sync);
@@ -500,12 +500,12 @@ export function ProfileCard({
     const observer = new ResizeObserver(sync);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [stageReady, folded, foldSettled, holdRightHalf, leftEarOpen, earOpen, cardScale, isMdUp]);
+  }, [stageReady, folded, foldSettled, holdRightHalf, leftEarOpen, earOpen, cardScale, isMdUp, isLgUp]);
 
   useEffect(() => {
-    // Mobile: keep foldSettled in lockstep; ear peels after the flip lands
+    // Single-column (< lg): keep foldSettled in lockstep; ear peels after the flip lands
     // (handleFoldTransitionEnd + fallback timer below).
-    if (!isMdUp) {
+    if (!isLgUp) {
       setFoldSettled(folded);
       if (!folded) {
         setEarOpen(false);
@@ -536,10 +536,10 @@ export function ProfileCard({
     // Fallback if transitionend is missed (tab backgrounded, etc.).
     const timer = window.setTimeout(() => setFoldSettled(true), 900);
     return () => window.clearTimeout(timer);
-  }, [folded, introPlaying, isMdUp]);
+  }, [folded, introPlaying, isLgUp]);
 
   useEffect(() => {
-    if (!isMdUp) return;
+    if (!isLgUp) return;
     if (!foldSettled) {
       setEarOpen(false);
       return;
@@ -553,19 +553,19 @@ export function ProfileCard({
     // Next frame so the closed-ear clip-path paints before we open it.
     const id = window.requestAnimationFrame(() => setEarOpen(true));
     return () => window.cancelAnimationFrame(id);
-  }, [foldSettled, introPlaying, isMdUp]);
+  }, [foldSettled, introPlaying, isLgUp]);
 
   // Start FallingText only once the sheet is fully open after intro/unfold.
   useEffect(() => {
     if (!stageReady || introPlaying) return;
-    if (!isMdUp) {
+    if (!isLgUp) {
       if (!folded) setFallingActive(true);
       return;
     }
     if (!folded && !holdRightHalf && leftEarOpen) {
       setFallingActive(true);
     }
-  }, [stageReady, introPlaying, folded, holdRightHalf, leftEarOpen, isMdUp]);
+  }, [stageReady, introPlaying, folded, holdRightHalf, leftEarOpen, isLgUp]);
 
   // Keep it through the fold flip; drop only after the card has landed folded.
   useEffect(() => {
@@ -585,7 +585,7 @@ export function ProfileCard({
   };
 
   const beginUnfold = () => {
-    if (!isMdUp) {
+    if (!isLgUp) {
       setFolded(false);
       return;
     }
@@ -611,7 +611,7 @@ export function ProfileCard({
   const toggleFold = () => {
     if (introPlaying) return;
     clearEarTimer();
-    if (!isMdUp) {
+    if (!isLgUp) {
       if (folded) {
         // Close the back-face ear first, then flip to the front.
         if (earOpen && !prefersReducedMotion()) {
@@ -657,8 +657,10 @@ export function ProfileCard({
     if (isBackdrop) return;
 
     const md = window.matchMedia(PROFILE_CARD_SCALE_MQ).matches;
+    const lg = window.matchMedia(PROFILE_CARD_LG_MQ).matches;
     setIsMdUp(md);
-    setCardScale(md ? PROFILE_CARD_SCALE_DESKTOP : PROFILE_CARD_SCALE_MOBILE);
+    setIsLgUp(lg);
+    setCardScale(lg ? PROFILE_CARD_SCALE_DESKTOP : PROFILE_CARD_SCALE_MOBILE);
 
     if (prefersReducedMotion()) {
       setLeftEarOpen(true);
@@ -680,7 +682,7 @@ export function ProfileCard({
     if (isBackdrop || prefersReducedMotion()) return;
 
     let cancelled = false;
-    const md = window.matchMedia(PROFILE_CARD_SCALE_MQ).matches;
+    const lg = window.matchMedia(PROFILE_CARD_LG_MQ).matches;
 
     const armFrame = window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -698,7 +700,7 @@ export function ProfileCard({
                 () => {
                   setIntroPlaying(false);
                 },
-                md ? FOLD_MS + LEAF_FADE_MS + 40 : FOLD_MS + 40,
+                lg ? FOLD_MS + LEAF_FADE_MS + 40 : FOLD_MS + 40,
               );
             }, DOG_EAR_MS);
           }, INTRO_HOLD_MS);
@@ -716,7 +718,7 @@ export function ProfileCard({
   const handleFoldTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
     if (event.propertyName !== 'transform') return;
     if (event.target !== event.currentTarget) return;
-    if (!isMdUp) {
+    if (!isLgUp) {
       if (folded) {
         // Peel the back-face ear after the flip lands.
         requestAnimationFrame(() => setEarOpen(true));
@@ -743,11 +745,11 @@ export function ProfileCard({
     <>
           <DogEarMark corner="top-left" />
           {/*
-            Poster type (desktop): stays mounted through fold/ear so it rides
+            Poster type (desktop lg+): stays mounted through fold/ear so it rides
             with the sheet instead of blinking with leftEarOpen.
           */}
           <div
-            className="pointer-events-none absolute inset-y-0 left-0 z-0 hidden overflow-visible md:block"
+            className="pointer-events-none absolute inset-y-0 left-0 z-0 hidden overflow-visible lg:block"
             style={{
               width: 'min(70%, 28rem)',
               color: accentTypeTint(activeTint),
@@ -755,7 +757,7 @@ export function ProfileCard({
             aria-hidden="true"
           >
             <span
-              className="absolute top-0 left-0 font-sans text-[clamp(4.5rem,14vw,9rem)] font-black uppercase leading-none tracking-tighter"
+              className="absolute top-0 left-0 font-sans text-[clamp(5.5rem,7.2vw,7.5rem)] font-black uppercase leading-none tracking-tighter"
               style={{
                 /* Nudge ~1 glyph up so the lead letter bleeds past the top edge. */
                 transform: 'translateX(0.5em) translateY(-0.85em) rotate(90deg)',
@@ -766,7 +768,7 @@ export function ProfileCard({
               {`blog${accordionItems[activeIndex].title}`}
             </span>
             <span
-              className="absolute top-26 left-[4.75rem] inline-flex items-center gap-1.5 antialiased lg:top-34 lg:left-[5.5rem]"
+              className="absolute top-34 left-[5.25rem] inline-flex items-center gap-1.5 antialiased xl:left-[5.5rem]"
               style={{
                 /* Same top as `.profile-card-copy` so it lines up with the bio. */
                 transform: 'rotate(90deg)',
@@ -775,12 +777,12 @@ export function ProfileCard({
               }}
             >
               <span
-                className="inline-flex items-center px-1 py-px font-sans text-[9px] font-extrabold leading-none tracking-wide text-white lg:text-[10px]"
+                className="inline-flex items-center px-1 py-px font-sans text-[10px] font-extrabold leading-none tracking-wide text-white"
                 style={{ backgroundColor: accentTypeTint(activeTint) }}
               >
                 {`#${String(accordionItems[activeIndex].id).padStart(2, '0')}`}
               </span>
-              <span className="font-sans text-[11px] font-extrabold uppercase leading-none tracking-wide lg:text-xs">
+              <span className="font-sans text-xs font-extrabold uppercase leading-none tracking-wide">
                 {accordionItems[activeIndex].title}
               </span>
             </span>
@@ -803,14 +805,14 @@ export function ProfileCard({
             />
           )}
           {/*
-            Desktop only: absolute copy aligned with 「博客」. Mobile keeps the
-            original in-flow block beside the date label (see below).
+            Desktop (lg+) only: absolute copy aligned with 「博客」. Mobile & md
+            keep the in-flow block beside the date label (see below).
           */}
           {opts.hideCopy ? null : (
             <div
-              className="profile-card-copy absolute z-10 hidden flex-col items-start gap-2 text-black md:flex"
+              className="profile-card-copy absolute z-10 hidden flex-col items-start gap-2 text-black lg:left-[8.25rem] lg:top-[8.25rem] lg:flex lg:w-[15rem]"
               style={
-                isMdUp
+                isLgUp
                   ? {
                       left: `${layoutForViewport.bioLeft}rem`,
                       top: `${layoutForViewport.bioTop}rem`,
@@ -868,13 +870,13 @@ export function ProfileCard({
         draggable={false}
         width={37}
         height={19}
-        className="pointer-events-none absolute right-5 bottom-4.5 z-30 h-5 w-auto select-none md:right-3 md:bottom-2 md:h-4.5 lg:right-6 lg:bottom-5 lg:h-6"
+        className="pointer-events-none absolute right-5 bottom-4.5 z-30 h-5 w-auto select-none lg:right-4 lg:bottom-3 lg:h-5 xl:right-6 xl:bottom-5 xl:h-6"
       />
-      <div className="relative z-0 top-28 w-full md:top-32 md:max-w-xs text-black md:shrink-0">
-        {/* Mobile original: in-flow bio above the date label. Hidden from md up. */}
+      <div className="relative z-0 top-28 w-full text-black lg:top-32 lg:max-w-72 lg:shrink-0 xl:max-w-xs">
+        {/* Single-column (< lg): in-flow bio above the date label. Hidden from lg up. */}
         {opts.hideCopy ? null : (
           <div
-            className="relative z-10 flex flex-col items-start gap-2 md:hidden"
+            className="relative z-10 flex flex-col items-start gap-2 lg:hidden"
             style={{
               marginTop: `${layoutForViewport.bioTop}rem`,
               marginBottom: `${layoutForViewport.bioBottom}rem`,
@@ -919,11 +921,11 @@ export function ProfileCard({
             </div>
           </div>
         )}
-        <div className="absolute z-0 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px]">
+        <div className="pointer-events-none absolute inset-x-0 z-0 inline-flex -translate-y-full items-center gap-1 pb-2 tracking-wider font-mono text-[10px] lg:inset-x-auto">
           {opts.showIllustration !== false ? (
             <ProfileIllustration
               baseUrl={baseUrl}
-              className="pointer-events-none absolute z-0 aspect-316/211 h-auto w-36 translate-x-52 translate-y-2 md:w-[clamp(10rem,18vw,15rem)] md:translate-x-60 md:translate-y-2 lg:translate-x-80 lg:translate-y-2"
+              className="pointer-events-none absolute left-0 z-0 aspect-316/211 h-auto w-36 translate-x-52 translate-y-2 md:left-auto md:right-0 md:w-52 md:translate-x-0 md:translate-y-2 lg:left-0 lg:right-auto lg:w-[clamp(10rem,16vw,15rem)] lg:translate-x-56 lg:translate-y-2 xl:translate-x-80"
             />
           ) : null}
         </div>
@@ -932,14 +934,15 @@ export function ProfileCard({
           (`--cut-size` on the sheet, minus sheet padding since this column
           starts in the content box). Labels stay on the 「博客」line.
         */}
-        <div className="pointer-events-none absolute bottom-16 -left-12 h-20 w-[calc(100%+6rem)] bg-zinc-200 md:inset-y-0 md:left-[calc(var(--cut-size)-2.75rem)] md:h-auto md:w-[200vw] lg:left-[calc(var(--cut-size)-4.75rem)]" />
-        <div className="pointer-events-none absolute bottom-8 -left-12 h-8 w-[calc(100%+6rem)] overflow-hidden bg-zinc-100/55 md:-bottom-10 md:left-[calc(var(--cut-size)-2.75rem)] md:h-10 md:w-[200vw] lg:-bottom-20 lg:left-[calc(var(--cut-size)-4.75rem)] lg:h-20" aria-hidden="true">
+        <div className="pointer-events-none absolute bottom-16 -left-12 h-20 w-[calc(100%+6rem)] bg-zinc-200 lg:inset-y-0 lg:left-[calc(var(--cut-size)-3.25rem)] lg:h-auto lg:w-[200vw] xl:left-[calc(var(--cut-size)-4.75rem)]" />
+        <div className="pointer-events-none absolute bottom-8 -left-12 h-8 w-[calc(100%+6rem)] overflow-hidden bg-zinc-100/55 lg:-bottom-20 lg:left-[calc(var(--cut-size)-3.25rem)] lg:h-20 lg:w-[200vw] xl:left-[calc(var(--cut-size)-4.75rem)]" aria-hidden="true">
           <Noise patternRefreshInterval={0} patternAlpha={18} className="mix-blend-multiply opacity-30" />
         </div>
         {/*
-          Date label: same size as before, translated to the 「博客」line.
+          Date label: centered on single-column (< lg); aligned with the
+          wordmark/bio axis (8.25rem from sheet left) on lg+.
         */}
-        <div className="relative z-10 flex justify-center md:block p-8">
+        <div className="relative z-10 flex justify-center p-8 lg:block lg:py-8 lg:pl-23 lg:pr-0 xl:pl-17">
           <ProfileLabel
             monthLabel={monthLabel}
             dayLabel={dayLabel}
@@ -947,7 +950,7 @@ export function ProfileCard({
             weekdayLabel={weekdayLabel}
             badgeFill={accentTint(activeTint)}
             transform={labelTransform}
-            className="relative -top-7 -left-6 block h-20 w-76 max-w-full overflow-visible md:top-0 md:left-0 md:h-14 md:w-56 md:translate-x-12 lg:h-20 lg:w-full"
+            className="relative -top-7 -left-6 block h-20 w-76 max-w-full overflow-visible md:w-80 lg:top-0 lg:left-0 lg:h-15 lg:w-48 xl:h-20 xl:w-64"
           />
         </div>
       </div>
@@ -959,12 +962,11 @@ export function ProfileCard({
         */
         <div
           /*
-            The date-label zinc wash sits ~bottom-10/12 above the sheet edge.
-            `md:bottom-0` put the physics floor under that band so words fell
-            past the gray onto the white rim and clipped. Keep original height;
-            md uses bottom-8, lg uses bottom-14.
+            The date-label zinc wash sits above the accordion on single-column
+            (< lg) and near the card bottom on lg+. Keep the physics floor
+            seated on that band at every breakpoint.
           */
-          className="pointer-events-none absolute bottom-76 -left-4 -right-4 z-20 h-56 md:bottom-8 md:left-28 md:right-8 md:h-48 lg:bottom-14 lg:left-36 lg:right-16 lg:h-56"
+          className="pointer-events-none absolute bottom-76 -left-4 -right-4 z-20 h-56 md:bottom-130 md:left-0 md:right-0 md:h-52 lg:bottom-14 lg:left-32 lg:right-12 lg:h-56 xl:left-36 xl:right-16"
           aria-hidden="true"
         >
           <Suspense fallback={null}>
@@ -988,19 +990,21 @@ export function ProfileCard({
         would be shaved off. Reserve enough room for the tilted clip + shadow,
         then cancel it with a matching negative margin so parent height is unchanged.
       */}
-      <div className="relative z-10 -mx-6 -mb-6 -mt-8 flex min-h-70 w-[calc(100%+3rem)] items-center justify-center gap-3 overflow-x-auto pt-8 md:mx-0 md:ml-auto md:mb-0 md:-mt-9 md:w-auto md:flex-1 md:items-start md:justify-end md:gap-4 md:min-h-120 md:pt-9 lg:min-h-140">
+      <div className="relative z-10 -mx-6 -mb-6 -mt-8 flex min-h-70 w-[calc(100%+3rem)] items-center justify-center gap-3 overflow-x-auto pt-8 md:mx-0 md:mb-0 md:-mt-9 md:min-h-120 md:w-full md:gap-4 md:pt-9 lg:ml-auto lg:w-auto lg:flex-1 lg:items-start lg:justify-end lg:gap-3.5 lg:min-h-140 xl:gap-4">
         {accordionItems.map((item, index) => (
           <div
             key={item.id}
-            className={`relative h-70 cursor-pointer overflow-visible rounded-none bg-transparent backdrop-blur-md backdrop-saturate-150 transition-all duration-700 ease-in-out md:h-120 lg:h-140 ${
-              index === activeIndex ? 'w-[16rem] md:w-88 lg:w-100' : 'w-12 md:w-16 lg:w-15'
+            className={`relative h-70 shrink-0 cursor-pointer overflow-visible rounded-none bg-transparent backdrop-blur-md backdrop-saturate-150 transition-all duration-700 ease-in-out md:h-120 lg:h-140 ${
+              index === activeIndex
+                ? 'w-[16rem] md:w-84 lg:w-88 xl:w-100'
+                : 'w-12 md:w-16 lg:w-14 xl:w-15'
             }`}
             /*
-              Hover-expand is desktop-only. Touch browsers fire a synthetic
-              `mouseenter` before `click`, which would mark the panel active and
-              make the same tap navigate instead of expand-first.
+              Hover-expand is desktop-only (lg+). Touch devices (phone & tablet)
+              fire a synthetic `mouseenter` before `click`, which would mark the
+              panel active and make the same tap navigate instead of expand-first.
             */
-            onMouseEnter={isMdUp ? () => setActiveIndex(index) : undefined}
+            onMouseEnter={isLgUp ? () => setActiveIndex(index) : undefined}
             onClick={() => {
               if (index === activeIndex) {
                 window.location.href = item.link;
@@ -1170,10 +1174,10 @@ export function ProfileCard({
     </>
   );
 
-  const tiltPad = isMdUp ? PROFILE_CARD_TILT_PAD_PX * cardScale : 0;
+  const tiltPad = isLgUp ? PROFILE_CARD_TILT_PAD_PX * cardScale : 0;
   const shellHeight =
     scaleLayoutHeight == null ? undefined : scaleLayoutHeight + tiltPad * 2;
-  const cardTiltDeg = isMdUp ? PROFILE_CARD_TILT_DEG : 0;
+  const cardTiltDeg = isLgUp ? PROFILE_CARD_TILT_DEG : 0;
 
   const renderFrontSheet = (opts: {
     motion: boolean;
@@ -1181,7 +1185,7 @@ export function ProfileCard({
     showIllustration?: boolean;
     hideCopy?: boolean;
   }) => (
-    <div className="profile-card-sheet relative flex w-full flex-col items-center gap-20 overflow-visible bg-white p-12 md:flex-row md:flex-nowrap md:items-center md:justify-between md:gap-8 md:p-8 lg:gap-12 lg:p-16">
+    <div className="profile-card-sheet relative flex w-full flex-col items-center gap-20 overflow-visible bg-white p-12 md:gap-16 lg:flex-row lg:flex-nowrap lg:items-center lg:justify-between lg:gap-8 lg:p-10 xl:gap-12 xl:p-16">
       {renderCardInterior(opts)}
     </div>
   );
@@ -1221,10 +1225,11 @@ export function ProfileCard({
       >
         <div className="relative w-full">
           {/*
-            Desktop only: underlay −3° under the live +1° card. Mobile drops the
-            under-sheet and stays upright — the grain/lineart move to the flip back.
+            Desktop (lg+) only: underlay −3° under the live +1° card. Below lg
+            drops the under-sheet and stays upright — the grain/lineart move to
+            the flip back.
           */}
-          {isMdUp ? (
+          {isLgUp ? (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 z-0 overflow-visible"
@@ -1263,7 +1268,7 @@ export function ProfileCard({
                   height={815}
                   decoding="async"
                   data-boot-critical=""
-                  className="pointer-events-none absolute top-[8%] left-[3%] w-[56%] max-w-none select-none object-contain opacity-80 md:top-[6%] md:w-[50%] lg:w-[46%]"
+                  className="pointer-events-none absolute top-[6%] left-[3%] w-[46%] max-w-none select-none object-contain opacity-80"
                 />
               </div>
               <span
@@ -1277,7 +1282,7 @@ export function ProfileCard({
             </div>
           ) : null}
 
-          {!isMdUp ? (
+          {!isLgUp ? (
             /*
               Mobile: upright full-card Y-flip. Front is the live sheet; back is
               the former underlay grain with line art in the upper half.
