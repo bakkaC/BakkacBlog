@@ -20,6 +20,8 @@
   display: inline-block;
   margin: 0 2px;
   user-select: none;
+  /* Keep multi-word labels (e.g. Graphic Designer) on one line for Matter bounds. */
+  white-space: nowrap;
 }
 
 .highlighted {

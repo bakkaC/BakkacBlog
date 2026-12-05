@@ -1,6 +1,6 @@
 /**
  * ProfileCard typography / position knobs.
- * LG / MD locked; MOBILE is the active tuner target.
+ * LG / MD / mobile settled values.
  */
 
 export type ProfileLayoutKnobs = {
@@ -23,11 +23,49 @@ export type ProfileLayoutKnobs = {
   bioMaxWidth: number;
   bioFontSize: number;
   bioLineHeight: number;
+  /** Gap between intro paragraph and the list — rem */
+  listGap: number;
+  /** Gap between list items — rem */
+  listItemGap: number;
+  /** List left indent (bullet gutter) — rem */
+  listIndent: number;
+  /** Gap between the bio block and the first link row — rem */
+  blockGap: number;
+  /** Gap between GitHub and email rows — rem */
+  linksGap: number;
   linksFontSize: number;
 };
 
-/** Settled lg panel values. */
-export const PROFILE_LAYOUT_LG: ProfileLayoutKnobs = {
+/** PostMark viewBox floor. Circle sits this many units in from the SVG origin. */
+export const PROFILE_MARK_VIEW_MIN_W = 64;
+export const PROFILE_MARK_VIEW_MIN_H = 22;
+export const PROFILE_AVATAR_VIEWBOX_INSET = 0.5;
+
+export function profileMarkViewBox(
+  layout: Pick<ProfileLayoutKnobs, 'avatarSize' | 'maluX' | 'maluY'>,
+): { width: number; height: number } {
+  return {
+    width: Math.max(PROFILE_MARK_VIEW_MIN_W, layout.maluX + 42),
+    height: Math.max(PROFILE_MARK_VIEW_MIN_H, layout.avatarSize + 1, layout.maluY + 12),
+  };
+}
+
+/** Left tangent of the avatar circle, in rem from the sheet padding edge. */
+export function profileAvatarLeftRem(
+  layout: Pick<ProfileLayoutKnobs, 'markLeft' | 'markWidth' | 'maluX'>,
+): number {
+  const viewW = Math.max(PROFILE_MARK_VIEW_MIN_W, layout.maluX + 42);
+  return layout.markLeft + (PROFILE_AVATAR_VIEWBOX_INSET / viewW) * layout.markWidth;
+}
+
+function withBioOnAvatarLeft<T extends Omit<ProfileLayoutKnobs, 'bioLeft'>>(
+  layout: T,
+): T & Pick<ProfileLayoutKnobs, 'bioLeft'> {
+  return { ...layout, bioLeft: profileAvatarLeftRem(layout) };
+}
+
+/** Settled lg values. Bio left edge sits on the avatar's left tangent. */
+export const PROFILE_LAYOUT_LG: ProfileLayoutKnobs = withBioOnAvatarLeft({
   markLeft: 8.75,
   markTop: 1,
   markWidth: 24,
@@ -35,18 +73,22 @@ export const PROFILE_LAYOUT_LG: ProfileLayoutKnobs = {
   maluX: 11,
   maluY: 8.25,
   maluScale: 0.86,
-  bioLeft: 8.75,
-  bioTop: 8.25,
+  bioTop: 8.5,
   bioBottom: 0,
-  bioWidth: 20,
-  bioMaxWidth: 15,
-  bioFontSize: 0.875,
+  bioWidth: 23.25,
+  bioMaxWidth: 20,
+  bioFontSize: 0.9,
   bioLineHeight: 1.5,
-  linksFontSize: 10,
-};
+  listGap: 1.625,
+  listItemGap: 0.25,
+  listIndent: 1,
+  blockGap: 2,
+  linksGap: 0.5,
+  linksFontSize: 11,
+});
 
-/** Settled md panel values. */
-export const PROFILE_LAYOUT_MD: ProfileLayoutKnobs = {
+/** Settled md values. Bio left edge sits on the avatar's left tangent. */
+export const PROFILE_LAYOUT_MD: ProfileLayoutKnobs = withBioOnAvatarLeft({
   markLeft: 6.75,
   markTop: 0.75,
   markWidth: 24,
@@ -54,22 +96,26 @@ export const PROFILE_LAYOUT_MD: ProfileLayoutKnobs = {
   maluX: 7.5,
   maluY: 5.75,
   maluScale: 0.66,
-  bioLeft: 7,
-  bioTop: 6.25,
+  bioTop: 6.5,
   bioBottom: 0,
   bioWidth: 21.5,
   bioMaxWidth: 15,
   bioFontSize: 0.8,
   bioLineHeight: 1.35,
+  listGap: 1.25,
+  listItemGap: 0.125,
+  listIndent: 1,
+  blockGap: 2,
+  linksGap: 0.5,
   linksFontSize: 10,
-};
+});
 
 /**
  * Mobile (< md) starting point — matches prior Tailwind
  * `left-22 top-4 w-60` + `-mt-10 mb-20` bio + `text-xs` / `text-[10px]` links,
  * with wordmark SVG seeded from md metrics.
  */
-/** Settled mobile panel values. */
+/** Settled mobile values. */
 export const PROFILE_LAYOUT_MOBILE: ProfileLayoutKnobs = {
   markLeft: 5.5,
   markTop: 0.75,
@@ -85,56 +131,13 @@ export const PROFILE_LAYOUT_MOBILE: ProfileLayoutKnobs = {
   bioMaxWidth: 20,
   bioFontSize: 0.8,
   bioLineHeight: 1.25,
+  listGap: 0.75,
+  listItemGap: 0.125,
+  listIndent: 1,
+  blockGap: 1,
+  linksGap: 0.5,
   linksFontSize: 10,
 };
 
-/** Tuner defaults / reset target = mobile. */
+/** Fallback metrics for components rendered without an explicit layout. */
 export const PROFILE_LAYOUT_DEFAULTS = PROFILE_LAYOUT_MOBILE;
-
-export const PROFILE_LAYOUT_STORAGE_KEY = 'bakkac:profile-layout-knobs-mobile';
-
-export type KnobField = {
-  key: keyof ProfileLayoutKnobs;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  unit: string;
-  group?: 'position' | 'type';
-};
-
-export const PROFILE_LAYOUT_FIELDS: KnobField[] = [
-  { key: 'markLeft', label: '标题 · 左', min: 0, max: 12, step: 0.25, unit: 'rem', group: 'position' },
-  { key: 'markTop', label: '标题 · 上', min: 0, max: 6, step: 0.25, unit: 'rem', group: 'position' },
-  { key: 'markWidth', label: '标题 · 宽', min: 8, max: 24, step: 0.5, unit: 'rem', group: 'position' },
-  { key: 'avatarSize', label: '头像 · 直径', min: 6, max: 28, step: 0.5, unit: 'vb', group: 'position' },
-  { key: 'maluX', label: '马鹿 · 左右', min: 0, max: 60, step: 0.5, unit: 'vb', group: 'position' },
-  { key: 'maluY', label: '马鹿 · 上下', min: 0, max: 24, step: 0.25, unit: 'vb', group: 'position' },
-  { key: 'maluScale', label: '马鹿 · 字号', min: 0.4, max: 1.8, step: 0.02, unit: '×', group: 'type' },
-  { key: 'bioTop', label: '简介 · 上边距', min: -6, max: 4, step: 0.25, unit: 'rem', group: 'position' },
-  { key: 'bioBottom', label: '简介 · 下边距', min: 0, max: 10, step: 0.25, unit: 'rem', group: 'position' },
-  { key: 'bioMaxWidth', label: '简介 · 段落宽', min: 8, max: 24, step: 0.25, unit: 'rem', group: 'position' },
-  { key: 'bioFontSize', label: '简介 · 字号', min: 0.625, max: 1.25, step: 0.025, unit: 'rem', group: 'type' },
-  { key: 'bioLineHeight', label: '简介 · 行高', min: 1, max: 2, step: 0.05, unit: 'rem', group: 'type' },
-  { key: 'linksFontSize', label: '链接 · 字号', min: 8, max: 14, step: 0.5, unit: 'px', group: 'type' },
-];
-
-export function loadProfileLayoutKnobs(): ProfileLayoutKnobs {
-  if (typeof window === 'undefined') return { ...PROFILE_LAYOUT_MOBILE };
-  try {
-    const raw = window.localStorage.getItem(PROFILE_LAYOUT_STORAGE_KEY);
-    if (!raw) return { ...PROFILE_LAYOUT_MOBILE };
-    return { ...PROFILE_LAYOUT_MOBILE, ...JSON.parse(raw) };
-  } catch {
-    return { ...PROFILE_LAYOUT_MOBILE };
-  }
-}
-
-export function saveProfileLayoutKnobs(knobs: ProfileLayoutKnobs): void {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(PROFILE_LAYOUT_STORAGE_KEY, JSON.stringify(knobs));
-}
-
-export function formatKnobsForPaste(knobs: ProfileLayoutKnobs): string {
-  return JSON.stringify(knobs, null, 2);
-}

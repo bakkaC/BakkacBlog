@@ -16,10 +16,40 @@ interface FallingTextProps {
   interactive?: boolean;
 }
 
+type Pose = {
+  x: number;
+  y: number;
+  angle: number;
+};
+
+type MatterBody = ReturnType<typeof Matter.Bodies.rectangle>;
+type MatterEngine = ReturnType<typeof Matter.Engine.create>;
+
+type WordBody = {
+  elem: HTMLSpanElement;
+  body: MatterBody;
+  halfW: number;
+  halfH: number;
+};
+
 const DEFAULT_HIGHLIGHT_WORDS: string[] = [];
 const LEGACY_PHYSICS_SPEED = 2;
 const BASE_PHYSICS_DELTA = 1000 / 60;
 const WORD_SEPARATOR = '\u0000';
+const FLOOR_INSET = 16;
+const NEAR_SPEED = 0.12;
+const NEAR_ANGULAR = 0.025;
+const NEAR_SETTLED_STEPS = 40;
+const BAKE_MAX_STEPS = Math.round((8 * 1000) / BASE_PHYSICS_DELTA);
+const BAKE_KEYFRAME_STRIDE = 2;
+/*
+  Baked playback freezes on a known final pose, so bounce/air-drag can be a
+  bit livelier than the live settle path without leaving micro-jitter.
+*/
+const BODY_RESTITUTION = 0.5;
+const BODY_FRICTION_AIR = 0.02;
+const BODY_FRICTION = 0.35;
+const BODY_SLEEP_THRESHOLD = 18;
 
 const escapeHtml = (value: string) =>
   value
@@ -27,6 +57,125 @@ const escapeHtml = (value: string) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+
+const poseTransform = (pose: Pose, halfW: number, halfH: number, snap = false) => {
+  const tx = pose.x - halfW;
+  const ty = pose.y - halfH;
+  return `translate3d(${snap ? Math.round(tx) : tx}px, ${snap ? Math.round(ty) : ty}px, 0) rotate(${pose.angle}rad)`;
+};
+
+const readLocalLayout = (elem: HTMLSpanElement) => {
+  const width = elem.offsetWidth;
+  const height = elem.offsetHeight;
+  return {
+    x: elem.offsetLeft + width / 2,
+    y: elem.offsetTop + height / 2,
+    width,
+    height,
+  };
+};
+
+const createWordBodies = (
+  wordSpans: NodeListOf<HTMLSpanElement>,
+  chaosFactor: number,
+): WordBody[] =>
+  Array.from(wordSpans).map(elem => {
+    const layout = readLocalLayout(elem);
+    const body = Matter.Bodies.rectangle(layout.x, layout.y, layout.width, layout.height, {
+      render: { fillStyle: 'transparent' },
+      restitution: BODY_RESTITUTION,
+      frictionAir: BODY_FRICTION_AIR,
+      friction: BODY_FRICTION,
+      sleepThreshold: BODY_SLEEP_THRESHOLD,
+    });
+
+    Matter.Body.setVelocity(body, {
+      x: (Math.random() - 0.5) * 5 * chaosFactor,
+      y: (Math.random() - 0.5) * 2 * chaosFactor,
+    });
+    Matter.Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.05 * chaosFactor);
+
+    return {
+      elem,
+      body,
+      halfW: layout.width / 2,
+      halfH: layout.height / 2,
+    };
+  });
+
+const applyAbsoluteWordStyles = (wordBodies: WordBody[], poseFor: (word: WordBody) => Pose) => {
+  wordBodies.forEach(word => {
+    const pose = poseFor(word);
+    word.elem.style.position = 'absolute';
+    word.elem.style.left = '0';
+    word.elem.style.top = '0';
+    word.elem.style.margin = '0';
+    word.elem.style.willChange = 'transform';
+    word.elem.style.transform = poseTransform(pose, word.halfW, word.halfH);
+  });
+};
+
+const clearWordStyles = (wordBodies: WordBody[]) => {
+  wordBodies.forEach(({ elem }) => {
+    elem.style.position = '';
+    elem.style.left = '';
+    elem.style.top = '';
+    elem.style.margin = '';
+    elem.style.transform = '';
+    elem.style.willChange = '';
+  });
+};
+
+const bakeWordTracks = (engine: MatterEngine, wordBodies: WordBody[]) => {
+  const tracks = wordBodies.map(() => [] as Pose[]);
+  let nearlySettledSteps = 0;
+  let step = 0;
+
+  const record = () => {
+    wordBodies.forEach(({ body }, index) => {
+      tracks[index].push({
+        x: body.position.x,
+        y: body.position.y,
+        angle: body.angle,
+      });
+    });
+  };
+
+  record();
+
+  while (step < BAKE_MAX_STEPS) {
+    Matter.Engine.update(engine, BASE_PHYSICS_DELTA);
+    step += 1;
+
+    if (step % BAKE_KEYFRAME_STRIDE === 0) {
+      record();
+    }
+
+    if (wordBodies.every(({ body }) => body.isSleeping)) {
+      break;
+    }
+
+    const nearlySettled = wordBodies.every(
+      ({ body }) =>
+        body.isSleeping ||
+        (body.speed < NEAR_SPEED && Math.abs(body.angularVelocity) < NEAR_ANGULAR),
+    );
+    nearlySettledSteps = nearlySettled ? nearlySettledSteps + 1 : 0;
+    if (nearlySettledSteps >= NEAR_SETTLED_STEPS) {
+      break;
+    }
+  }
+
+  wordBodies.forEach(({ body }) => {
+    Matter.Sleeping.set(body, true);
+  });
+  // Close with a final key even mid-stride so duration maps to real steps.
+  if (step === 0 || step % BAKE_KEYFRAME_STRIDE !== 0) {
+    record();
+  }
+
+  return { tracks, steps: Math.max(step, 1) };
+};
 
 const FallingText: React.FC<FallingTextProps> = ({
   text = '',
@@ -58,7 +207,7 @@ const FallingText: React.FC<FallingTextProps> = ({
     textRef.current.innerHTML = newHTML;
     // Hide until Matter has taken over, so the static layout is never painted.
     textRef.current.style.visibility = prefersReducedMotion ? '' : 'hidden';
-  }, [text, words?.join(WORD_SEPARATOR), highlightWords, highlightClass]);
+  }, [text, words?.join(WORD_SEPARATOR), highlightWords, highlightClass, prefersReducedMotion]);
 
   useEffect(() => {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -104,14 +253,13 @@ const FallingText: React.FC<FallingTextProps> = ({
   useEffect(() => {
     if (!effectStarted || prefersReducedMotion) return;
 
-    const { Engine, World, Bodies, Mouse, MouseConstraint } = Matter;
+    const { Engine, World, Bodies, Mouse, MouseConstraint, Sleeping } = Matter;
 
     if (!containerRef.current || !textRef.current) return;
 
     const container = containerRef.current;
-    const containerRect = container.getBoundingClientRect();
-    const width = containerRect.width;
-    const height = containerRect.height;
+    const width = container.clientWidth;
+    const height = container.clientHeight;
 
     if (width <= 0 || height <= 0) {
       return;
@@ -119,80 +267,176 @@ const FallingText: React.FC<FallingTextProps> = ({
 
     const engine = Engine.create();
     engine.enableSleeping = true;
+    engine.timing.timeScale = 1;
     engine.world.gravity.y = gravity;
 
     const boundaryOptions = {
       isStatic: true,
       render: { fillStyle: 'transparent' }
     };
-    const floorInset = 16;
-    const floor = Bodies.rectangle(width / 2, height - floorInset + 25, width, 50, boundaryOptions);
+    const floor = Bodies.rectangle(width / 2, height - FLOOR_INSET + 25, width, 50, boundaryOptions);
     const leftWall = Bodies.rectangle(-25, height / 2, 50, height, boundaryOptions);
     const rightWall = Bodies.rectangle(width + 25, height / 2, 50, height, boundaryOptions);
     const ceiling = Bodies.rectangle(width / 2, -25, width, 50, boundaryOptions);
 
     const wordSpans = textRef.current.querySelectorAll<HTMLSpanElement>('.word');
-    const wordBodies = Array.from(wordSpans).map(elem => {
-      const rect = elem.getBoundingClientRect();
+    const wordBodies = createWordBodies(wordSpans, chaosFactor);
 
-      const x = rect.left - containerRect.left + rect.width / 2;
-      const y = rect.top - containerRect.top + rect.height / 2;
-
-      const body = Bodies.rectangle(x, y, rect.width, rect.height, {
-        render: { fillStyle: 'transparent' },
-        restitution: 0.8,
-        frictionAir: 0.01,
-        friction: 0.2,
-        sleepThreshold: 30
-      });
-
-      Matter.Body.setVelocity(body, {
-        x: (Math.random() - 0.5) * 5 * chaosFactor,
-        y: (Math.random() - 0.5) * 2 * chaosFactor
-      });
-      Matter.Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.05 * chaosFactor);
-      return { elem, body };
-    });
-    type WordBody = (typeof wordBodies)[number]['body'];
-
-    wordBodies.forEach(({ elem, body }) => {
-      elem.style.position = 'absolute';
-      elem.style.left = '0';
-      elem.style.top = '0';
-      elem.style.margin = '0';
-      elem.style.willChange = 'transform';
-      elem.style.transform = `translate3d(${body.position.x}px, ${body.position.y}px, 0) translate(-50%, -50%) rotate(${body.angle}rad)`;
-    });
+    applyAbsoluteWordStyles(wordBodies, word => ({
+      x: word.body.position.x,
+      y: word.body.position.y,
+      angle: word.body.angle,
+    }));
 
     // Reveal only after absolute transforms are applied, avoiding a first-frame flash.
     textRef.current.style.visibility = '';
 
-    const mouse = interactive ? Mouse.create(container) : null;
-    const mouseConstraint = mouse
-      ? MouseConstraint.create(engine, {
-          mouse,
-          constraint: {
-            stiffness: mouseConstraintStiffness,
-            render: { visible: false }
+    let disposed = false;
+    let isInViewport = true;
+    let stoppedAfterSettling = false;
+
+    /*
+      Homepage path: bake once at a fixed timestep, then replay on the compositor.
+      Real-time Matter + style writes stay only for the interactive path.
+    */
+    if (!interactive) {
+      World.add(engine.world, [
+        floor,
+        leftWall,
+        rightWall,
+        ceiling,
+        ...wordBodies.map(wb => wb.body),
+      ]);
+
+      const bakeStartedAt = performance.now();
+      const { tracks, steps } = bakeWordTracks(engine, wordBodies);
+      if (import.meta.env.DEV) {
+        console.debug(
+          `[FallingText] baked ${tracks[0]?.length ?? 0} keys / ${steps} steps for ${wordBodies.length} words in ${(
+            performance.now() - bakeStartedAt
+          ).toFixed(1)}ms`,
+        );
+      }
+
+      const duration = Math.max(
+        BASE_PHYSICS_DELTA / LEGACY_PHYSICS_SPEED,
+        (steps * BASE_PHYSICS_DELTA) / LEGACY_PHYSICS_SPEED,
+      );
+
+      const animations: Animation[] = [];
+      let unfinished = 0;
+
+      const finishPlayback = () => {
+        if (stoppedAfterSettling) return;
+        stoppedAfterSettling = true;
+        wordBodies.forEach((word, index) => {
+          const track = tracks[index];
+          const finalPose = track?.[track.length - 1] ?? {
+            x: word.body.position.x,
+            y: word.body.position.y,
+            angle: word.body.angle,
+          };
+          word.elem.style.transform = poseTransform(finalPose, word.halfW, word.halfH, true);
+          word.elem.style.willChange = '';
+        });
+        animations.forEach(animation => {
+          animation.cancel();
+        });
+      };
+
+      const setPlaybackPaused = (paused: boolean) => {
+        if (stoppedAfterSettling || disposed) return;
+        animations.forEach(animation => {
+          if (paused) {
+            animation.pause();
+          } else if (animation.playState !== 'finished') {
+            animation.play();
           }
-        })
-      : null;
+        });
+      };
+
+      wordBodies.forEach((word, index) => {
+        const track = tracks[index] ?? [
+          {
+            x: word.body.position.x,
+            y: word.body.position.y,
+            angle: word.body.angle,
+          },
+        ];
+        const keyframes = track.map((pose, keyIndex) => ({
+          transform: poseTransform(
+            pose,
+            word.halfW,
+            word.halfH,
+            keyIndex === track.length - 1,
+          ),
+        }));
+        const animation = word.elem.animate(keyframes, {
+          duration,
+          easing: 'linear',
+          fill: 'forwards',
+        });
+        unfinished += 1;
+        animation.addEventListener('finish', () => {
+          unfinished -= 1;
+          if (unfinished <= 0) {
+            finishPlayback();
+          }
+        });
+        animations.push(animation);
+      });
+
+      const syncPlaybackVisibility = () => {
+        setPlaybackPaused(document.hidden || !isInViewport);
+      };
+
+      const handleVisibilityChange = () => {
+        syncPlaybackVisibility();
+      };
+
+      const playbackObserver = new IntersectionObserver(([entry]) => {
+        isInViewport = entry?.isIntersecting ?? true;
+        syncPlaybackVisibility();
+      });
+      playbackObserver.observe(container);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      syncPlaybackVisibility();
+
+      return () => {
+        disposed = true;
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        playbackObserver.disconnect();
+        animations.forEach(animation => {
+          animation.cancel();
+        });
+        clearWordStyles(wordBodies);
+        World.clear(engine.world, false);
+        Engine.clear(engine);
+      };
+    }
+
+    const mouse = Mouse.create(container);
+    const mouseConstraint = MouseConstraint.create(engine, {
+      mouse,
+      constraint: {
+        stiffness: mouseConstraintStiffness,
+        render: { visible: false }
+      }
+    });
 
     World.add(engine.world, [
       floor,
       leftWall,
       rightWall,
       ceiling,
-      ...(mouseConstraint ? [mouseConstraint] : []),
+      mouseConstraint,
       ...wordBodies.map(wb => wb.body)
     ]);
 
     let animationFrameId: number | null = null;
     let lastFrameTime: number | null = null;
-    let isInViewport = true;
-    let stoppedAfterSettling = false;
-    let disposed = false;
     let isPointerDown = false;
+    let nearlySettledFrames = 0;
 
     const clearCompositorHints = () => {
       wordBodies.forEach(({ elem }) => {
@@ -200,14 +444,27 @@ const FallingText: React.FC<FallingTextProps> = ({
       });
     };
 
-    const syncWordPositions = () => {
-      wordBodies.forEach(({ body, elem }) => {
-        const { x, y } = body.position;
-        elem.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) rotate(${body.angle}rad)`;
+    const syncWordPositions = (snap = false) => {
+      wordBodies.forEach(({ body, elem, halfW, halfH }) => {
+        elem.style.transform = poseTransform(
+          { x: body.position.x, y: body.position.y, angle: body.angle },
+          halfW,
+          halfH,
+          snap,
+        );
       });
     };
 
-    const clampBodyToContainer = (body: WordBody) => {
+    const freezeSettledBodies = () => {
+      wordBodies.forEach(({ body }) => {
+        Sleeping.set(body, true);
+      });
+      syncWordPositions(true);
+      stoppedAfterSettling = true;
+      clearCompositorHints();
+    };
+
+    const clampBodyToContainer = (body: MatterBody) => {
       const correction = { x: 0, y: 0 };
 
       if (body.bounds.min.x < 0) {
@@ -218,8 +475,8 @@ const FallingText: React.FC<FallingTextProps> = ({
 
       if (body.bounds.min.y < 0) {
         correction.y = -body.bounds.min.y;
-      } else if (body.bounds.max.y > height - floorInset) {
-        correction.y = height - floorInset - body.bounds.max.y;
+      } else if (body.bounds.max.y > height - FLOOR_INSET) {
+        correction.y = height - FLOOR_INSET - body.bounds.max.y;
       }
 
       if (correction.x === 0 && correction.y === 0) return false;
@@ -242,20 +499,18 @@ const FallingText: React.FC<FallingTextProps> = ({
 
       wordBodies.forEach(({ body }) => {
         const wasClamped = clampBodyToContainer(body);
-        if (wasClamped && body === mouseConstraint?.body) {
+        if (wasClamped && body === mouseConstraint.body) {
           activeBodyWasClamped = true;
         }
       });
 
-      if (activeBodyWasClamped && mouse && mouseConstraint?.body && mouseConstraint.constraint.pointB) {
+      if (activeBodyWasClamped && mouseConstraint.body && mouseConstraint.constraint.pointB) {
         mouse.position.x = mouseConstraint.body.position.x + mouseConstraint.constraint.pointB.x;
         mouse.position.y = mouseConstraint.body.position.y + mouseConstraint.constraint.pointB.y;
       }
     };
 
     const constrainMouseTarget = () => {
-      if (!mouse || !mouseConstraint) return;
-
       const activeBody = mouseConstraint.body;
       const pointB = mouseConstraint.constraint.pointB;
       if (!isPointerDown || !activeBody || !pointB) return;
@@ -295,7 +550,7 @@ const FallingText: React.FC<FallingTextProps> = ({
         : Math.min(time - lastFrameTime, 1000 / 30);
       lastFrameTime = time;
 
-      if (mouse && !isPointerDown && mouse.button === 0) {
+      if (!isPointerDown && mouse.button === 0) {
         mouse.button = -1;
         Mouse.clearSourceEvents(mouse);
       }
@@ -307,12 +562,27 @@ const FallingText: React.FC<FallingTextProps> = ({
       // needed while dragging, when the mouse constraint can pull through them.
       if (isPointerDown) {
         clampBodiesToContainer();
+        nearlySettledFrames = 0;
       }
       syncWordPositions();
 
       if (wordBodies.every(({ body }) => body.isSleeping)) {
-        stoppedAfterSettling = true;
-        clearCompositorHints();
+        freezeSettledBodies();
+        return;
+      }
+
+      /*
+        Piles can micro-collide forever without hitting Matter's sleep flag.
+        Once every body is near-still for a stretch, force-sleep and snap.
+      */
+      const nearlySettled = wordBodies.every(
+        ({ body }) =>
+          body.isSleeping ||
+          (body.speed < NEAR_SPEED && Math.abs(body.angularVelocity) < NEAR_ANGULAR),
+      );
+      nearlySettledFrames = nearlySettled ? nearlySettledFrames + 1 : 0;
+      if (nearlySettledFrames >= NEAR_SETTLED_STEPS) {
+        freezeSettledBodies();
         return;
       }
 
@@ -344,10 +614,8 @@ const FallingText: React.FC<FallingTextProps> = ({
 
     const releasePointer = (pointerId?: number) => {
       isPointerDown = false;
-      if (mouse) {
-        mouse.button = -1;
-        Mouse.clearSourceEvents(mouse);
-      }
+      mouse.button = -1;
+      Mouse.clearSourceEvents(mouse);
 
       if (pointerId !== undefined && container.hasPointerCapture?.(pointerId)) {
         container.releasePointerCapture(pointerId);
@@ -370,7 +638,7 @@ const FallingText: React.FC<FallingTextProps> = ({
       }
     };
 
-    const visibilityObserver = new IntersectionObserver(([entry]) => {
+    const liveObserver = new IntersectionObserver(([entry]) => {
       isInViewport = entry?.isIntersecting ?? true;
       if (isInViewport && !stoppedAfterSettling) {
         startAnimation();
@@ -378,56 +646,42 @@ const FallingText: React.FC<FallingTextProps> = ({
         stopAnimation();
       }
     });
+    liveObserver.observe(container);
 
-    if (interactive) {
-      container.addEventListener('pointerdown', handlePointerDown);
-      container.addEventListener('pointerup', handlePointerUp);
-      container.addEventListener('pointercancel', handlePointerUp);
-      container.addEventListener('lostpointercapture', handlePointerUp);
-      document.addEventListener('pointerup', handlePointerUp);
-      document.addEventListener('pointercancel', handlePointerUp);
-      window.addEventListener('blur', handleWindowBlur);
-    }
+    container.addEventListener('pointerdown', handlePointerDown);
+    container.addEventListener('pointerup', handlePointerUp);
+    container.addEventListener('pointercancel', handlePointerUp);
+    container.addEventListener('lostpointercapture', handlePointerUp);
+    document.addEventListener('pointerup', handlePointerUp);
+    document.addEventListener('pointercancel', handlePointerUp);
+    window.addEventListener('blur', handleWindowBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    visibilityObserver.observe(container);
     startAnimation();
 
     return () => {
       disposed = true;
       stopAnimation();
-      visibilityObserver.disconnect();
-      if (interactive) {
-        container.removeEventListener('pointerdown', handlePointerDown);
-        container.removeEventListener('pointerup', handlePointerUp);
-        container.removeEventListener('pointercancel', handlePointerUp);
-        container.removeEventListener('lostpointercapture', handlePointerUp);
-        document.removeEventListener('pointerup', handlePointerUp);
-        document.removeEventListener('pointercancel', handlePointerUp);
-        window.removeEventListener('blur', handleWindowBlur);
-      }
+      liveObserver.disconnect();
+      container.removeEventListener('pointerdown', handlePointerDown);
+      container.removeEventListener('pointerup', handlePointerUp);
+      container.removeEventListener('pointercancel', handlePointerUp);
+      container.removeEventListener('lostpointercapture', handlePointerUp);
+      document.removeEventListener('pointerup', handlePointerUp);
+      document.removeEventListener('pointercancel', handlePointerUp);
+      window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       releasePointer();
 
-      if (mouse) {
-        container.removeEventListener('mousemove', mouse.mousemove);
-        container.removeEventListener('mousedown', mouse.mousedown);
-        container.removeEventListener('mouseup', mouse.mouseup);
-        container.removeEventListener('wheel', mouse.mousewheel);
-        container.removeEventListener('touchmove', mouse.mousemove);
-        container.removeEventListener('touchstart', mouse.mousedown);
-        container.removeEventListener('touchend', mouse.mouseup);
-        Mouse.clearSourceEvents(mouse);
-      }
+      container.removeEventListener('mousemove', mouse.mousemove);
+      container.removeEventListener('mousedown', mouse.mousedown);
+      container.removeEventListener('mouseup', mouse.mouseup);
+      container.removeEventListener('wheel', mouse.mousewheel);
+      container.removeEventListener('touchmove', mouse.mousemove);
+      container.removeEventListener('touchstart', mouse.mousedown);
+      container.removeEventListener('touchend', mouse.mouseup);
+      Mouse.clearSourceEvents(mouse);
 
-      wordBodies.forEach(({ elem }) => {
-        elem.style.position = '';
-        elem.style.left = '';
-        elem.style.top = '';
-        elem.style.margin = '';
-        elem.style.transform = '';
-        elem.style.willChange = '';
-      });
-
+      clearWordStyles(wordBodies);
       World.clear(engine.world, false);
       Engine.clear(engine);
     };

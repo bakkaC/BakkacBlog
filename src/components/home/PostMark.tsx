@@ -1,7 +1,9 @@
 import { useId, type ComponentPropsWithoutRef, type CSSProperties } from 'react';
 
 import {
+  PROFILE_AVATAR_VIEWBOX_INSET,
   PROFILE_LAYOUT_DEFAULTS,
+  profileMarkViewBox,
   type ProfileLayoutKnobs,
 } from './profile-layout-knobs';
 
@@ -22,10 +24,9 @@ export function PostMark({ baseUrl, className, layout, style, ...props }: PostMa
   };
 
   const avatarR = avatarSize / 2;
-  const avatarCx = avatarR + 0.5;
-  const avatarCy = avatarR + 0.5;
-  const viewH = Math.max(22, avatarSize + 1, maluY + 12);
-  const viewW = Math.max(64, maluX + 42);
+  const avatarCx = avatarR + PROFILE_AVATAR_VIEWBOX_INSET;
+  const avatarCy = avatarR + PROFILE_AVATAR_VIEWBOX_INSET;
+  const { width: viewW, height: viewH } = profileMarkViewBox({ avatarSize, maluX, maluY });
 
   return (
     <svg
