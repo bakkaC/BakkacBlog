@@ -111,7 +111,7 @@ InnoDB 并不会要求每次修改数据，都立即将整个数据页写回磁�
 
 这就形成了一种延迟写入机制：修改先发生在内存中，磁盘写入可以在之后批量完成。
 
-![](assets/MySQL基础：数据的读/01.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E8%AF%BB/01.png)
 
 如果在脏页还没有来得及刷入到磁盘时，MySQL 宕机了，不就丢失数据了吗？这个不用担心，InnoDB的更新操作采用的是 Write Ahead Log 策略，即先写日志，再写入磁盘，通过 redo log 日志让 MySQL 拥有了崩溃恢复能力。下面几种情况会触发脏页的刷新：
 
@@ -197,7 +197,7 @@ InnoDB 默认使用 16KB 的 Page，一个 B+Tree 节点通常对应一个数据
 2. 这棵树叫作聚簇索引（Clustered Index）。
 3. 它的叶子节点不只是保存索引字段，而是直接保存完整的行记录。
 
-![](assets/MySQL基础：数据的读/02.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E8%AF%BB/02.png)
 
 **二级索引：为什么还需要回表？**
 

@@ -99,7 +99,7 @@ COMMIT;
   - **脏读**：事务读取了尚未提交的数据。
     
 
-![](assets/MySQL基础：数据的写/01.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/01.png)
 
     ```javascript
     T1                         T2
@@ -112,7 +112,7 @@ COMMIT;
   - **不可重复读**：事务第一次读取之后，另一个事务提交了修改，导致二次读取结果变化。
     
 
-![](assets/MySQL基础：数据的写/02.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/02.png)
 
     ```javascript
     T1                         T2
@@ -132,7 +132,7 @@ COMMIT;
 
     
 
-![](assets/MySQL基础：数据的写/03.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/03.png)
 
     ```sql
     SELECT * FROM account
@@ -166,7 +166,7 @@ COMMIT;
     3. T1：再次查询报名人数，相同 SQL 得到 100 人。查询结果集合发生了变化。
     4. T1：继续报名，如果 T1 仍然依据第一次查询的结果允许报名，就可能超过 100 人
 
-![](assets/MySQL基础：数据的写/04.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/04.png)
 
 前面我们发现，并发事务可能产生各种异常。那么最简单的解决办法是什么？让事务完全串行执行。但代价也很明显：数据库的并发能力会受到很大限制。
 
@@ -184,11 +184,11 @@ COMMIT;
 
 针对不同的隔离级别，并发事务时可能发生的现象也会不同。
 
-![](assets/MySQL基础：数据的写/05.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/05.png)
 
 不同的数据库厂商对 SQL 标准中规定4种隔离级别的支持不一样，有的数据库只实现了其中几种隔离级别，我们讨论的 MySQL 虽然支持4种隔离级别，但是与SQL 标准中规定的各级隔离级别允许发生现象却有些出入。
 
-![](assets/MySQL基础：数据的写/06.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/06.png)
 
 - 在「读未提交」隔离级别下，
   
@@ -348,7 +348,7 @@ T0 的 Read View 会记录：创建视图时，T1 仍然处于活跃状态。
 | V2 | 200 | T1 |
 | V1 | 100 | 更早的事务 |
 
-![](assets/MySQL基础：数据的写/07.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/07.png)
 
 于是数据库沿着版本链往回找，最终找到 V1，把 100 返回给 T0。
 
@@ -386,11 +386,11 @@ InnoDB 的 Read View 主要依赖以下几个信息：
 
 那么 Read View 会记录：
 
-![](assets/MySQL基础：数据的写/08.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/08.png)
 
-![](assets/MySQL基础：数据的写/09.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/09.png)
 
-![](assets/MySQL基础：数据的写/10.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/10.png)
 
 此图以事务13，说明了哪些可见哪些不可见
 
@@ -420,7 +420,7 @@ InnoDB 的 Read View 主要依赖以下几个信息：
 
 如果两个事务都先读取余额，再决定是否扣款，会发生什么？
 
-![](assets/MySQL基础：数据的写/11.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/11.png)
 
 MVCC 的目标是让读取操作获得一致的快照，而不是保证事务读取之后，数据不会被其他事务修改。**一致性读取，不等于并发修改安全。**
 
@@ -461,7 +461,7 @@ T1 不再只是想知道某个历史时刻的余额，而是要：
 
 接下来，我们假设当前读是不会加锁（实际上是会加锁），在做一遍实验。 `select ... for update` 
 
-![](assets/MySQL基础：数据的写/12.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/12.png)
 
 这时候，事务B插入的记录，就会被事务 A的第二条查询语句查询到（因为是当前读），这样就会出现前后两次查询的结果集合不一样，这就出现了幻读。
 
@@ -867,7 +867,7 @@ COMMIT;
 
 因为 1007、1008 都不存在，而且都大于当前索引最大值 1005，所以两个查询都会对索引末尾的范围加 Next-Key Lock：(1005,inf)
 
-![](assets/MySQL基础：数据的写/13.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/13.png)
 
 **为什么两个事务都能成功执行 SELECT ... FOR UPDATE，却在 INSERT 时发生死锁？**
 
@@ -879,7 +879,7 @@ COMMIT;
 
 **example2**
 
-![](assets/MySQL基础：数据的写/14.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/14.png)
 
 这道题其实是一个很典型的 **Gap Lock（间隙锁）与 Insert Intention Lock（插入意向锁）共同导致的死锁**。关键在于：**两个事务先获得了彼此兼容的间隙锁，之后又分别尝试向对方锁住的间隙插入数据，最终形成循环等待。**
 
@@ -889,7 +889,7 @@ COMMIT;
 
 表的主键是 `id`，当前数据如下：
 
-![](assets/MySQL基础：数据的写/15.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/15.png)
 
 题目中两个事务执行：
 
@@ -937,7 +937,7 @@ UPDATE students SET score = 100 WHERE id = 26;
 
 同样，26 不存在，也落在 `(20,30)` 这个间隙里。
 
-![](assets/MySQL基础：数据的写/16.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/16.png)
 
 **4. Time 3：事务 A 尝试插入 25**
 
@@ -954,7 +954,7 @@ VALUES (25, 'S0025', 'sony', 28, 90);
 
 但插入意向锁与其他事务持有的 Gap Lock 冲突。所以：
 
-![](assets/MySQL基础：数据的写/17.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/17.png)
 
 **5. Time 4：事务 B 也尝试插入 26**
 
@@ -971,7 +971,7 @@ VALUES (26, 'S0026', 'ace', 28, 90);
 
 因此 B 也申请插入意向锁，结果被 A 阻塞。现在形成了：
 
-![](assets/MySQL基础：数据的写/18.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/18.png)
 
 这里有一个很值得记住的细节：
 
@@ -995,7 +995,7 @@ VALUES (26, 'S0026', 'ace', 28, 90);
 
 update语句执行流程是什么：
 
-![](assets/MySQL基础：数据的写/19.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/19.png)
 
 查询语句的那一套流程，更新语句也是同样会走一遍：
 
@@ -1020,7 +1020,7 @@ update语句执行流程是什么：
 
 WAL技术指的是，MySQL 的写操作并不是立刻写到磁盘上，而是先写日志，然后在合适的时间再写到磁盘上。
 
-![](assets/MySQL基础：数据的写/20.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/20.png)
 
 Redo Log 是一个循环使用的日志文件，记录的是数据页修改所需的信息。它的写入具有几个优势：
 
@@ -1032,7 +1032,7 @@ Redo Log 是一个循环使用的日志文件，记录的是数据页修改所�
 
 当系统崩溃时，虽然脏页数据没有持久化，但是 redo log 已经持久化，接着 MySQL 重启后，可以根据 redo log 的内容，将所有数据恢复到最新状态。
 
-![](assets/MySQL基础：数据的写/21.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/21.png)
 
 所以有了 redo log，再通过 WAL 技术，InnoDB 就可以保证即使数据库发生异常重启，之前已提交的记录都不会丢失，这个能力称为 crash-safe（崩溃恢复）。可以看出来，redo log 保证了事务四大特性中的持久性。
 
@@ -1040,7 +1040,7 @@ Redo Log 是一个循环使用的日志文件，记录的是数据页修改所�
 
 所以，redo log 也有自己的缓存—— redo log buffer，每当产生一条 redo log 时，会先写入到 redo log buffer，后续在持久化到磁盘如下
 
-![](assets/MySQL基础：数据的写/22.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/22.png)
 
 缓存在 redo log buffer 里的 redo log 还是在内存中，它什么时候刷新到磁盘？
 
@@ -1051,7 +1051,7 @@ Redo Log 是一个循环使用的日志文件，记录的是数据页修改所�
 - InnoDB 的后台线程每隔1秒，将 redo log buffer 持久化到磁盘。
 - 每次事务提交时都将缓存在 redo log buffer 里的 redo log 直接持久化到磁盘（这个策略可由 innodb\_flush\_log\_at\_trx\_commit参数控制）。
 
-![](assets/MySQL基础：数据的写/23.png)
+![](https://pub-3e7309b325c44f1aa89203b2c221c2ac.r2.dev/src/content/notes/assets/MySQL%E5%9F%BA%E7%A1%80%EF%BC%9A%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99/23.png)
 
 ### binlog
 

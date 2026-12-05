@@ -1,0 +1,432 @@
+---
+title: "从乐观更新到同步引擎"
+date: 2026-09-03
+description: "从 TanStack Query 原生乐观更新的并发坑出发，拆开 TuanChat 的内存版本链，再对照数据库 MVCC 与 Rocicorp Zero，看清什么时候该停在版本链，什么时候才值得升到同步引擎。"
+tags: [乐观更新, 状态管理, 数据同步, TanStack Query, Local-First]
+---
+
+前端这里性能一大瓶颈就是和服务端的网络IO，一个直观的思路就是如果读写都能在本地进行，就能规避掉网络IO所带来的性能负担，读操作实际上很容易，就是在客户端建立一个副本。而写操作它就是一个乐观更新问题，因为它还涉及权威数据源在服务端的原因，需要去处理额外问题，也就是乐观更新。那我们能不能建立一个良好的抽象，或者说比较工程化的，让乐观更新就成为一个中间层，然后服务于整个应用呢？
+
+如果只给一两个点赞或开关按钮加乐观更新，在单个 `useMutation` 里手写补丁完全够用。
+
+但一旦乐观更新成了默认交互，真正难搞的其实就一件事：**并发**。同一条缓存上两个 mutation 重叠、晚到的 refetch 把新乐观盖掉、失败回滚互相抹除，这些正确性 bug 用官方文档里的 `previous` 快照根本兜不住。TuanChat 在普通业务域上的做法很克制：不换数据模型，就在 TanStack Query 外面加一层三百行左右的乐观更新中心，核心就是一条内存版本链。
+
+单论“把乐观更新做对”，版本链已经够用。只有当你还想让任意筛选、排序、聚合都在本地零 IO 算出来，并且常态面对“远端否决前一个意图、后一个意图还要基于新事实重算”，才会被迫走出 Query Cache，走向规范化底表、Mutation Log 和同步引擎。Rocicorp Zero 正是把这条更深的路工程化的产物。
+
+下面按这条线展开：先看原生 Query Cache 卡在哪里，再把 TuanChat 的版本链机制拆开讲清楚，最后对照数据库 MVCC，看清什么时候该停在版本链，什么时候才值得升到同步引擎。
+
+## 一、原生乐观更新真正难搞的是并发
+
+以 TanStack Query 为代表的请求缓存层，核心模型是把每个 HTTP 查询结果按 `queryKey` 存成一份独立的 JSON 文档。在这个模型上做乐观更新，业务一多会碰到几类麻烦，但致命程度并不一样。
+
+### 1. 真正致命的：并发回滚与延迟权威覆盖
+
+官方范式是 `onMutate` 里保存 `previous`，失败时整份回滚。它对单次、独占的写入够用，一旦同一条缓存上出现重叠写入就会崩。假设初始状态是 `S0`：
+
+1. `T1` 开始，保存快照 `previous = S0`，乐观写入得到 `S1`。
+2. 在 `T1` 还没返回时，`T2` 开始，保存快照 `previous = S1`，在 `S1` 基础上写入得到 `S2`。
+3. 此时 `T1` 请求失败，触发 `onError`，把缓存强行恢复成 `S0`。
+
+结果 `T2` 还在进行中甚至已经成功，它的修改却被 `T1` 的快照回滚一并抹掉了。反过来，如果一条晚到的后台权威读取（定时刷新、SQLite 确认投影）在 `T2` 写入之后抵达，直接 `setQueryData` 同样会把用户刚看到的乐观结果覆盖回旧值。这是正确性问题，肉眼可见，很难靠业务层自己兜底。
+
+### 2. 麻烦但通常可维护的：跨查询扩散
+
+一次写入确实可能波及多个查询。比如改一条好友关系同时动 `friends` 和 `blacklist`，改角色卡能力同时动详情、列表和批量字典。TanStack Query 并非没提供手段：
+
+- **前缀/谓词批量修补（setQueriesData）**：按层级组织 `queryKey` 后，用 `exact: false` 或 `predicate` 一次命中同前缀缓存。它只负责找槽位，列表、分页、详情结构还要手写分支修补；跨 key 家族时也罩不住。
+- **读时投影（v5 的 useMutationState）**：组件订阅全局 `pending` mutation，渲染时临时叠加乐观效果。这绕开了缓存快照回滚，但只是把“写时修 5 个缓存”换成“读时在 5 个组件里各投影一遍”。
+- **交回服务端重算（invalidateQueries）**：官方默认取舍，兑现最终一致，不保证零延迟全站联动。
+
+在 TuanChat 这类普通 CRUD 里，一次写入通常只波及两三个 key，手写几十行 patch 完全维护得动，漏改了结算后 invalidate 也能兜底。它是工程成本，很少是正确性杀手。真正逼你离开文档缓存的，往往是“任意筛选/聚合都要本地零 IO 算出结果”这类读侧需求，而不只是乐观写本身。
+
+### 3. 预测逻辑双写
+
+乐观更新的本质是在客户端提前预测服务端结果。服务端用 SQL/ORM，前端在补丁函数里 `map`/`filter`，同一套规则就被拆成两份。对改字段、删除、拉黑这类直白操作，漂移概率不高；规则一旦带权限、派生字段或级联更新，界面就会先闪成前端猜的状态，再被真数据拍回去。这是长期维护成本，通常也撑不起整套同步引擎的选型。
+
+## 二、TuanChat 的做法：在 Query Cache 上挂一条内存版本链
+
+TuanChat 没有因为这几个坑立刻推翻 TanStack Query。消息流走垂直同步运行时（另文），好友、空间、房间、规则、角色卡能力等普通业务域，统一走 `optimistic-cache`：大约三百行，核心就是**多 Query 事务包 + 挂在缓存上的内存版本链**。
+
+业务层只声明补丁，不再手写 `onMutate` / `onError`。中心负责取消在途查询、写入乐观值、记录版本身份，并在失败时沿着版本链安全回滚。
+
+### 1. 事务包：一次写入，多个缓存一起进链
+
+`beginOptimisticQueryTransaction(queryClient, patches)` 是统一入口。每个 patch 只有三样东西：目标 `queryKey`、是否前缀匹配 `exact`、以及纯函数 `update(current)`。一次开启时：
+
+1. 并行 `cancelQueries`，防止旧 fetch 在乐观写入后落盘覆盖。
+2. 对命中的每条缓存，先读出进入前的完整 `QueryState`（不只是 data），再读出当前链头上的乐观节点作为前驱，然后 `setQueryData` 写入新值。
+3. 同一次事务多次命中同一 Query 时合并：保留首次进入前的旧快照，只更新最终乐观值和写入计数。
+
+例如拉黑好友：同一事务里改 `friends`（前缀匹配所有分页）和 `blacklist`；改角色卡能力：同一事务里改详情、列表和批量字典。失败时 `rollbackOptimisticQueryTransaction` 按相反顺序处理这些条目。
+
+### 2. 版本身份：怎么判断“还是不是我这一版”
+
+每次乐观写入分配递增的 `generationId`，并记下两个校验维度：
+
+- **Query 对象引用（queryInstance）**：防 ABA。`removeQueries` 后再 `setQueryData` 会得到新对象，写入计数从 0 重跑，旧数字可能撞上，但对象引用已经换了。
+- **写入计数（dataUpdateCount）**：同一对象上发生了 refetch 或新 `setQueryData`，计数会变，旧版本立刻失效。
+
+两者同时相等，才算“这一版还活着”。中心实际挂了两份按 `queryHash` 索引的元数据，生命周期不同：
+
+- **活跃版本表**：回答“此刻缓存是不是未确认乐观快照”。新写入或 Query 被删掉就清掉。SQLite 确认投影用它（`isOptimisticQuerySnapshot`），避免把临时草稿当权威态落盘。
+- **最新 owner 表**：只记 `generationId + queryInstance`，回答“我这笔事务是不是这条 Query 上最新的写入者”。晚到的服务端回包或后台权威读取用它（`isOptimisticQueryTransactionEntryLatestGeneration`）：若已有更晚乐观版本接管，就放弃覆盖，把结算权留给更新的那一笔。
+
+两张表不能合并。活跃判定必须严格，新写入一来就失效；owner 判定必须宽松，否则后台权威一触发 `updated` 清掉记录，旧事务就再也判断不出自己是不是最新，要么盖掉新乐观，要么永远无法被纠正。
+
+### 3. 版本链本体：节点里存什么，回滚怎么走
+
+同一条 Query 上先后叠加多笔未结算乐观事务时，中心用 `WeakMap<Entry, Entry | null>` 把它们串成向前回指的单向链：每个节点指向前一个版本，不持强引用，事务结束后可自然 GC。每个节点大致记下：
+
+- `previousQueryState`：进入本版本前的完整缓存状态（回滚目标）。
+- `optimisticGenerationId` / `optimisticDataUpdateCount`：版本身份。
+- `optimisticData`：本版本写入的乐观值。
+- 是否已标记 `failed`：决定回滚时要不要跳过这个节点。
+
+```mermaid
+flowchart LR
+    B["Confirmed 基线 S0"] --> V1["V1 / T1<br/>previous = S0"]
+    V1 --> V2["V2 / T2<br/>previous = V1 的状态<br/>当前链头"]
+```
+
+回滚并不等于简单恢复自己的 `previous`：先标记失败，再沿链找边界：
+
+1. 把当前节点记进失败集。
+2. 若缓存已经不是自己这一版（被更新的乐观写入或权威写入替换），直接跳过，不动缓存。
+3. 若仍是当前版，沿着 `previous` 向后走，连续跳过已失败的祖先，落到第一个未失败前驱，或落到最初基线。
+4. 若回退目标仍是前驱乐观版本，必须先把活跃版本标记切回前驱，再 `setState` 发布数据（fail-closed）。顺序反了，SQLite 确认层会在发布瞬间把仍在途的前驱误当成已确认事实落盘。
+5. 若回退到最初基线且当初没有数据，则 `removeQueries` 清掉临时缓存。
+
+两条最关键的时序：
+
+- **T1 先失败，T2 还在**：缓存已被 `V2` 接管，`T1` 只标 failed，不动界面；之后若 `T2` 也失败，回滚沿链跳过已失败的 `V1`，直接退回 `S0`，不会把 `V1` 的脏中间态复活出来。
+- **T2 先失败，T1 仍在途**：回退到 `V1`，先恢复 `V1` 的活跃标记再发布数据，界面回到 `T1` 的乐观态，且确认层仍知道这是 provisional。
+
+这条链存的是进入前的静态快照，不是可重放的操作意图。它完美覆盖“安全回滚”和“别让旧权威盖掉新乐观”，覆盖不了“远端否决或修正了 `T1`，却还要基于新基线保留并重算 `T2`”。普通 CRUD 很少碰到后者；一旦常态需要后者，版本链就不够了。
+
+### 4. 版本链够用到哪里，不够用从哪里开始
+
+对 TuanChat 的普通业务域，版本链已经把乐观更新真正致命的并发问题收干净了。业务层继续手写两三个 key 的 patch，结算后偶尔 invalidate，性价比远高于上同步引擎。
+
+值得继续往下推的信号通常有两个，而且往往同时出现：一是读侧也要本地化，任意筛选、排序、聚合不能再靠接口缓存凑合，得有规范化底表和增量视图；二是写侧要常态“部分结算后重算后续意图”，静态 Undo 快照算不出“去掉 `T1`、保留 `T2`”。这时才需要把“存旧值的版本链”反转成“权威基线 + Mutation 队列 + Rebase”。
+
+## 三、从版本链到数据库事务机制：为什么前端与 MVCC 分道扬镳
+
+细看 TuanChat 这条前端乐观版本链，会发现它和数据库内核里的 **MVCC 版本链**（例如 InnoDB 借助 Undo Log 维护的行版本链）长得非常像：都是一条从新到旧向前回指的单向链表，都靠版本号判定归属，也都在失败时沿链向后回退。
+
+但把两者放进真实工作负载里对比，服务场景完全不同。正是这些差异，决定了前端什么时候可以停在版本链，什么时候必须换成 Mutation Log + Rebase。
+
+### 1. 前端乐观版本链 vs 数据库 MVCC 版本链
+
+| 对比维度 | 数据库 MVCC 版本链（如 InnoDB Undo Log） | 前端乐观更新版本链（如 Query Cache 乐观中心） |
+| --- | --- | --- |
+| **读并发模型** | **多读者看不同历史快照**：成百上千个并发事务各自持有 ReadView，版本链的核心价值是让老事务顺着链读到自己开启那一刻的一致快照。 | **单读者永远只看最新头部**：浏览器里只有一套 UI 渲染树，不存在“组件 A 读旧快照、组件 B 读新快照”的需求。版本链主要服务于拦截旧权威覆盖和失败回滚。 |
+| **链长与生命周期** | **高并发、跨长事务、必须落盘**：Undo Log 需持久化配合崩溃恢复，并由后台 Purge 线程在不再有老事务引用后异步回收。 | **极短、瞬态内存态**：受单人交互频率限制，同一缓存的在途重叠版本通常只有两三个、存活几百毫秒。用 `WeakMap` 挂载即可随事务结束自然 GC。 |
+| **写冲突仲裁权** | **本地即权威，先裁决再提交**：写写冲突在本地通过行锁或提交校验当场解决，一旦 `COMMIT` 就不可反悔，失败事务只需沿 Undo 链整笔回退。 | **权威在远端，先展示后裁决**：`T1`、`T2` 乐观落屏后，远端可能否决 `T1` 却保留 `T2`，甚至插进其他用户的变更。仅靠保存旧值的静态 Undo 链拼不出“去掉 `T1`、保留 `T2`”的新状态。 |
+| **版本挂载粒度** | **规范化行级（Row）**：同一实体只有一份主记录，多表修改由事务和索引天然保持一致。 | **非规范化查询文档（queryKey）**：同一实体散落在详情、列表、分页多个缓存里，版本链只能守住单条缓存，解不掉跨查询 Fan-out。 |
+
+对照下来会更清楚：TuanChat 的版本链和数据库 Undo 链其实站在同一侧，都是**存旧值、沿链回退**。前端单读者、链极短，所以用内存 `WeakMap` 就够；数据库多读者、长事务、要落盘，才需要 Undo Log 和 Purge。真正让前端分道扬镳的，是工作负载里出现了数据库本地权威不会常态面对的那一类问题：远端否决前一个意图后还要重算后续意图，以及任意派生查询都要本地即时刷新。那时才需要把 Undo 版本链反转成**权威基线 + Mutation 队列 + Rebase**，并把挂载粒度降到规范化底表，用 IVM 接管派生读。
+
+### 2. 继续往下时，要借用的四个数据库机制
+
+如果项目已经决定跨过版本链，通用前端乐观/同步层通常会落到下面四个机制：
+
+| 前端乐观更新痛点 | 对应的数据库机制 | 在前端通用层里的落点 |
+| --- | --- | --- |
+| 一次写入改多条数据，中途报错留下脏状态 | 原子性（Atomicity） | 本地写事务缓冲，成功整体提交，抛错整体丢弃 |
+| 权威态与乐观态共用一个缓存槽，需外挂版本元数据防踩踏 | 快照分层 / Copy-on-Write | 拆分 Confirmed 基线与 Pending 乐观分支，权威基线不被乐观写污染 |
+| 远端否决或修正 `T1` 后，还要基于新基线保留并重算 `T2` | WAL 操作日志 + 重放（Rebase） | 放弃存 `previous` 旧快照，改为 Mutation 队列，基线推进后按序重放 |
+| 任意筛选 / 排序 / 聚合都要本地零 IO 即时刷新 | 物化视图 / 增量视图维护（IVM） | 数据规范化按表存储，查询通过增量管道自动响应底层行变更 |
+
+### 规范化本地表 + 原子本地事务
+
+第一步是把存储粒度从“接口响应缓存”降到“规范化的表与行”（类似客户端里的迷你关系表或 KV 索引）。Issue 就是 `issue` 表里的一行，无论看板、详情还是计数，读的都是同一份规范化数据。
+
+随之而来的是原子性要求。一次前端写入往往要改多行甚至多张表，例如“发表评论”同时插入一条 `comment` 记录并把对应 `issue.commentCount` 加 1。写逻辑必须跑在一个本地事务对象 `tx` 里：事务期间的所有写入先落在临时写集合里，读操作能看到本事务自己的修改，但外部 UI 订阅者看不到半途状态（避免 torn read）。函数正常结束时一次性提交；只要中间抛出异常，直接丢弃临时写集合，本地状态毫发无伤。
+
+### 基线层与乐观层彻底分离
+
+在 Query Cache 上外挂版本校验和 owner 表的根因，在于权威数据和乐观数据共用同一个存储槽位。通用层把这两层明确成物理隔离的单向派生关系：
+
+- **Confirmed 基线（Main）**：只接受服务端权威数据更新，前端乐观写永远不直接改它。持久化层只读这一层，天然不会把临时草稿错当事实落盘。
+- **Pending 事务队列（Mutation Log）**：按本地提交顺序记录所有已乐观执行、但尚未被服务端确认的写操作 `(mutationID, name, args)`。
+- **Optimistic 分支视图（Branch）**：等价于把 Pending 队列按顺序施加在 Confirmed 基线之上得到的当前状态，所有 UI 查询都读这一层。
+
+这种结构很像 Git 的 `main` 分支加上本地尚未 push 的几个 commit。
+
+### 用操作日志 + Rebase 取代快照回滚与静态版本链
+
+有了独立的 Confirmed 基线和 Pending 事务队列，并发回滚和部分结算一下子就被彻底解开了。客户端不再需要为每个 mutation 保存 `previous` 旧快照，也不再维护脆弱的静态回滚链。每当服务端推来最新的权威变更以及确认进度 `lastMutationID` 时，客户端只做一套统一动作，称为 **Rebase**：
+
+1. 把服务端发来的权威行变更合并进 Confirmed 基线。
+2. 从 Pending 队列里删掉所有 `mutationID <= lastMutationID` 的条目（因为它们在服务端要么已经生效并包含在刚收到的基线里，要么已经被服务端拒绝）。
+3. 把分支状态重置回新的 Confirmed 基线，把队列里剩下的未确认 mutation 按顺序重新执行一遍。
+
+```mermaid
+flowchart TD
+    S0["Confirmed 基线 S0"] --> T1["乐观执行 T1 (id=1)<br/>Branch = S0 + T1"]
+    T1 --> T2["乐观执行 T2 (id=2)<br/>Branch = S0 + T1 + T2"]
+    T2 --> Push["服务端推进 lastMutationID = 1<br/>T1 被业务校验拒绝，基线仍为 S0（或含他人变更 S0'）"]
+    Push --> Prune["淘汰 id <= 1 的 Pending 日志<br/>队列剩余: [T2 (id=2)]"]
+    Prune --> Rebase["在新基线 S0' 上重放 T2<br/>Branch = S0' + T2"]
+    Rebase --> Done["T1 自动回滚，T2 完整保留，他人变更一并合入"]
+```
+
+看上面这条链路就能明白 Rebase 为什么干净：失败回滚、并发保序、合入其他用户的协同修改，三件原本要在缓存层打三套补丁的事，被收束成了同一种状态转移。
+
+### 增量视图维护（IVM）
+
+单有规范化表和 Rebase 还不够。如果每次 Rebase 重放完，前端都要把整个本地表重新扫一遍来重算所有组件的列表、过滤、排序和聚合计数，数据上万行时主线程会直接掉帧。
+
+数据库领域对这个问题有成熟解法：**增量视图维护（Incremental View Maintenance，IVM）**。它把每条查询编译成一个由过滤、连接、排序、聚合算子组成的有向计算图。当本地事务或 Rebase 改了某张表的两行数据时，IVM 只把这两行的增删改 delta 推过受影响的算子，算出最终视图的最小 diff 再通知 React 组件重渲染。到这一步，“改底表，全站所有依赖查询自动零延迟同步”才真正成立，人工枚举 Fan-out 补丁彻底成为历史。
+
+## 四、极简模型：几十行 TypeScript 看懂前端事务与 Rebase 引擎
+
+为了把上面四个概念落到具体机制上，剥离网络传输、IndexedDB 持久化和 IVM 算子优化，一个纯内存版的通用乐观引擎核心其实只需要不到百行代码。
+
+```ts
+type Row = Record<string, unknown>;
+type TableSnapshot = Map<string, Map<string, Row>>; // table -> id -> row
+
+interface Tx {
+  readonly reason: 'optimistic' | 'rebase';
+  get(table: string, id: string): Row | undefined;
+  put(table: string, id: string, row: Row): void;
+  delete(table: string, id: string): void;
+}
+
+type Mutator<Args = any> = (tx: Tx, args: Args) => void;
+
+interface PendingMutation {
+  mutationID: number;
+  name: string;
+  args: unknown;
+}
+
+class MiniOptimisticEngine {
+  private confirmed: TableSnapshot = new Map();
+  private branch: TableSnapshot = new Map();
+  private pending: PendingMutation[] = [];
+  private nextMutationID = 1;
+  private mutators = new Map<string, Mutator>();
+  private listeners = new Set<(snapshot: TableSnapshot) => void>();
+
+  register(name: string, fn: Mutator) {
+    this.mutators.set(name, fn);
+  }
+
+  // 在当前分支上执行一次本地原子事务
+  private runInTx(target: TableSnapshot, name: string, args: unknown, reason: Tx['reason']) {
+    const fn = this.mutators.get(name);
+    if (!fn) throw new Error(`Unknown mutator: ${name}`);
+
+    // 临时写缓冲：保证原子性与隔离性，抛错直接丢弃
+    const stagedWrites = new Map<string, Map<string, Row | null>>();
+
+    const tx: Tx = {
+      reason,
+      get(table, id) {
+        const stagedTable = stagedWrites.get(table);
+        if (stagedTable?.has(id)) {
+          return stagedTable.get(id) ?? undefined;
+        }
+        return target.get(table)?.get(id);
+      },
+      put(table, id, row) {
+        let t = stagedWrites.get(table);
+        if (!t) {
+          t = new Map();
+          stagedWrites.set(table, t);
+        }
+        t.set(id, row);
+      },
+      delete(table, id) {
+        let t = stagedWrites.get(table);
+        if (!t) {
+          t = new Map();
+          stagedWrites.set(table, t);
+        }
+        t.set(id, null);
+      },
+    };
+
+    fn(tx, args); // 若抛错，stagedWrites 被丢弃，target 保持原样
+
+    // 原子提交临时写集合到目标分支
+    for (const [table, changes] of stagedWrites) {
+      let tableMap = target.get(table);
+      if (!tableMap) {
+        tableMap = new Map();
+        target.set(table, tableMap);
+      }
+      for (const [id, row] of changes) {
+        if (row === null) tableMap.delete(id);
+        else tableMap.set(id, row);
+      }
+    }
+  }
+
+  // 1. UI 触发写操作：先本地乐观执行，再入队发往服务端
+  dispatch(name: string, args: unknown): PendingMutation {
+    const mutation: PendingMutation = {
+      mutationID: this.nextMutationID++,
+      name,
+      args,
+    };
+    this.runInTx(this.branch, name, args, 'optimistic');
+    this.pending.push(mutation);
+    this.emit();
+    return mutation;
+  }
+
+  // 2. 收到服务端权威变更与 lastMutationID：推进基线并 Rebase
+  reconcile(serverPatch: Array<{ table: string; id: string; row: Row | null }>, lastMutationID: number) {
+    // 推进 Confirmed 基线
+    for (const { table, id, row } of serverPatch) {
+      let tableMap = this.confirmed.get(table);
+      if (!tableMap) {
+        tableMap = new Map();
+        this.confirmed.set(table, tableMap);
+      }
+      if (row === null) tableMap.delete(id);
+      else tableMap.set(id, row);
+    }
+
+    // 淘汰已落库（或已被服务端裁决拒绝）的 Pending 事务
+    this.pending = this.pending.filter((m) => m.mutationID > lastMutationID);
+
+    // 从最新 Confirmed 基线重建 Branch，并按序 Rebase 剩余 Pending 事务
+    this.branch = cloneSnapshot(this.confirmed);
+    for (const m of this.pending) {
+      try {
+        this.runInTx(this.branch, m.name, m.args, 'rebase');
+      } catch {
+        // Rebase 时前置条件不再满足（如记录已被他人删除），跳过本次分支写入，等待服务端最终裁决
+      }
+    }
+
+    this.emit();
+  }
+
+  private emit() {
+    for (const listener of this.listeners) listener(this.branch);
+  }
+}
+
+function cloneSnapshot(src: TableSnapshot): TableSnapshot {
+  const next: TableSnapshot = new Map();
+  for (const [table, rows] of src) next.set(table, new Map(rows));
+  return next;
+}
+```
+
+把这段最小实现跑在脑子里过一遍，能立刻看出一条写业务代码时很容易踩的硬约束：**Mutator 必须是确定性的（Deterministic）**。
+
+同一个 Mutator 至少会跑两次，甚至跑很多次：用户点按钮时以 `optimistic` 跑一次，中途收到别人推送时以 `rebase` 再跑一次，发到服务端后在真正的数据库事务里再跑一次。如果你在 Mutator 内部调用 `crypto.randomUUID()` 生成新记录 ID，或者用 `Date.now()` 填时间戳，客户端乐观生成的 ID 和服务端落库的 ID 就会对不上，Rebase 瞬间就会在界面上闪出重复项或断链。正确做法是让调用方在 `dispatch` 之前生成好 `uuidv7` / `nanoid` 和客户端时间戳，作为 `args` 参数传进 Mutator。
+
+## 五、工业级落地：Rocicorp Zero 是怎么把这套做成同步引擎的
+
+上面的 `MiniOptimisticEngine` 只有客户端内存循环，放到生产环境里还有四座大山：多端数据怎么增量推回客户端、服务端怎么保证重试幂等、前端怎么按需只同步部分数据、以及几万行数据下怎么避免每次 Rebase 全量深拷贝。Rocicorp Zero（Replicache 团队的新一代同步引擎）把整条链路补齐了。
+
+```mermaid
+sequenceDiagram
+    participant UI as 前端 UI / ZQL 视图
+    participant Client as Zero Client (本地存储 + IVM 分支)
+    participant Cache as zero-cache (ViewSyncer + SQLite 副本)
+    participant API as 业务后端 (ZERO_MUTATE_URL)
+    participant PG as Upstream Postgres
+
+    UI->>Client: 调用 mutator(args)
+    Client->>Client: 本地事务执行 (reason = "optimistic")
+    Client-->>UI: IVM 增量推送 diff（零延迟更新）
+    Client->>Cache: 后台异步发送 mutation {clientID, mutationID, name, args}
+    Cache->>API: 转发到业务 mutate 端点
+    API->>PG: BEGIN ACID 事务
+    Note over API,PG: 1. 跑服务端 Mutator 写业务表（含权限校验）<br/>2. 递增 zero_0.clients.lastMutationID
+    API->>PG: COMMIT
+    PG-->>Cache: Logical Replication (WAL 流)
+    Cache->>Cache: ReplicationManager 更新 SQLite 副本<br/>ViewSyncer 推进服务端 IVM 管道
+    Cache-->>Client: 下发受影响查询的行级 diff + 最新 lastMutationID
+    Client->>Client: 更新基线，淘汰 <= lastMutationID 的乐观效果<br/>对剩余 pending 执行 Rebase (reason = "rebase")
+    Client-->>UI: IVM 刷新最终一致视图
+```
+
+沿着这张图，Zero 里最值得关注的工程设计有四块。
+
+### 1. Custom Mutators：前后端同构的写事务
+
+Zero 用 `defineMutator` 定义写操作，一份代码可以同时运行在客户端和服务端：
+
+```ts
+const updateIssue = defineMutator(
+  z.object({ id: z.string(), title: z.string() }),
+  async ({ tx, args: { id, title } }) => {
+    const issue = await tx.run(zql.issue.where('id', id).one());
+
+    if (issue?.status === 'closed') {
+      throw new Error('Cannot update closed issue');
+    }
+
+    await tx.mutate.issue.update({ id, title });
+  },
+);
+```
+
+这里有几个很克制的设计细节：
+
+- **事务隔离与原子回滚**：Mutator 内部的 `tx.run`（读）和 `tx.mutate`（写）运行在同一个事务上下文里，执行期间底层数据不会被外部变更打断；一旦抛错，整个写操作自动回滚。
+- **本地读绝不等待网络**：当 `tx.location === 'client'` 时，`tx.run` 只读客户端本地已缓存的数据，根本不提供“去服务端拉一下”的选项。因为乐观更新的目标就是零 IO 阻塞，在本地事务里等网络就违背了设计初衷。
+- **允许服务端增强**：前后端虽然可以共享代码，但并不强制结果完全一致。服务端可以根据 `tx.location === 'server'` 补充严格的权限校验、读全量表数据，或者在落库后触发发邮件、发通知等真实副作用。
+
+### 2. 事务绑定的 `lastMutationID`：根治重试幂等与双写裂脑
+
+长连接或 HTTP 重试里最经典的难题是：业务写入已经成功，但确认响应在网络上丢了，客户端重发同一个 mutation 怎么办？
+
+Zero 的解法和数据库里的事务发件箱思路一致：业务后端处理 `ZERO_MUTATE_URL` 时，会把**业务表写入**和**更新客户端游标表**放进同一个 Postgres 事务里。大致等价于在同一个 `BEGIN ... COMMIT` 中做两件事：
+
+1. 校验收到的 `mutationID` 是否严格等于当前记录的 `lastMutationID + 1`（若小于等于说明是重复投递，直接跳过；若跳跃则说明乱序，等待或报错）。
+2. 执行服务端 Mutator 写业务表，同时把 `zero_0.clients` 表中该 `(clientGroupID, clientID)` 的 `lastMutationID` 加 1。
+
+因为两步绑在同一个 ACID 事务里，业务状态和确认游标要么一起提交、要么一起回滚，同时顺着 Postgres WAL 逻辑复制流出去。这样 `zero-cache` 和客户端收到的行级变更与 `lastMutationID` 在时间点上是严格对齐的，不会出现“游标先推进了、行数据还没推过来”导致的界面闪烁回退。
+
+### 3. `zero-cache`：把服务端查询变成增量流
+
+如果全量数据库都同步到浏览器，内存和权限都会直接爆炸。Zero 引入了独立部署的中间层 `zero-cache`，内部拆成两个核心角色：
+
+- **Replication Manager（单实例）**：挂在 Postgres 的逻辑复制槽（Logical Replication Slot）上，持续消费 WAL，把上游数据库实时维护成一份本地 SQLite 副本。
+- **View Syncer（可水平扩展）**：读取 SQLite 副本为客户端提供订阅服务。每个客户端首次订阅某条 ZQL 查询时，View Syncer 做一次初次灌水（Hydration）；之后上游每提交一笔事务，Replication Manager 通知副本推进版本，View Syncer 只需让服务端 IVM 管道沿着变更行往前推进一步，把精准的行级 diff 推给受影响的客户端。
+
+这里还有个很务实的工程保底：如果某次批量上游变更太大，算增量比重新查一遍还慢，`zero-cache` 会触发熔断（Circuit Breaker），直接重置管道重新做 Hydration，用一次可控的重拉换取避免长尾卡死。
+
+### 4. 客户端收口：`IVMSourceBranch` 与 Rebase
+
+回到浏览器这一侧，Zero 并不是真像我们上面的极简代码那样每次 Rebase 都深拷贝全表。客户端维护着底层的本地键值存储和基于分支的 `IVMSourceBranch`：
+
+- 收到服务端推来的行级 diff 和新 `lastMutationID` 时，先将权威行更新写入主干，并把所有 `mutationID <= lastMutationID` 对应的本地乐观效果撤销（因为服务端确认后的真实行已经在主干里了）。
+- 对队列里仍未确认的 mutation，在 `IVMSourceBranch` 上以 `tx.reason === 'rebase'` 重放。
+- 计算出的最小增量 diff 直接进入客户端 ZQL 的 IVM 管道，驱动对应组件局部刷新。
+
+## 六、工程边界与选型：什么时候停在哪一层
+
+看原理图很容易觉得同步引擎是终极方案，但把它放进真实项目之前，有四个躲不开的工程代价必须算清楚。
+
+### 1. 非确定性业务与 Rebase 跳变
+
+通用乐观层只能保证“最终收敛到服务端事实”，不能消灭语义冲突。只要服务端有权限拒绝、库存不足、余额校验失败、或者外部第三方支付回调，客户端乐观展示出来的状态就一定会在几百毫秒后被 Rebase 弹回去。对这类高风险或强一致动作，强行做无感乐观更新反而会误导用户以为操作已经成功。正确做法是分层：普通编辑和状态流转走乐观更新，关键财务/不可逆操作显式展示 pending 态，或者干脆等服务端确认结果再推进 UI。
+
+### 2. 客户端本地读盲区
+
+因为浏览器里只同步了当前活跃查询拉下来的数据子集，客户端 Mutator 里的 `tx.run()` 看到的世界天生是不完整的。比如一个校验“整个工作区不能有重名标签”的规则，客户端本地可能只同步了当前项目的 20 个标签，乐观执行时必然通过，直到服务端查全表才报错驳回。写同构 Mutator 时必须始终记住：客户端本地读是局部近似，只有服务端事务里的读才是全量事实。
+
+### 3. 基础设施复杂度与热表锁争用
+
+上 Zero 这类同步引擎，系统架构会从“前端 + API + DB”变成“前端 + API + `zero-cache`（Replication Manager / View Syncer / SQLite 副本）+ 开启逻辑复制的 Postgres”。这套链路多了不少新的运维故障面：复制槽积压、SQLite 副本磁盘 IOPS 瓶颈、查询权限转换（`ZERO_QUERY_URL`）的额外网络跳数。
+
+甚至连数据库事务设计本身也会暴露出新瓶颈。例如 Zero 社区在生产环境里就遇到过真实故障：当后端发版导致大批客户端同时断线重连、集中重放 pending mutations 时，每笔写入都会执行针对 `zero_0.clients` 表的 `INSERT ... ON CONFLICT DO UPDATE` 来递增 `lastMutationID`，高并发下热点行锁争用直接拖慢了整条写链路。把前端状态同步搬进数据库事务模型后，数据库的并发锁问题也会原封不动地跟着进来。
+
+### 4. 三条路线的选型
+
+把 TuanChat 的两套实战（通用业务域的 `optimistic-cache` 与消息域的 `MessageRuntime`）和 Zero 摆在一起，三条路线的分界其实很务实：
+
+- **Query Cache + 内存版本链（如 optimistic-cache）**：已有 TanStack Query + REST/RPC，单次写入波及的 key 有限。版本链专门解决并发正确性，补丁继续业务手写。大多数普通交互停在这里就够了。
+- **通用同步引擎（如 Zero）**：关系清晰、CRUD 密集，而且派生读也要本地零 IO，大量筛选列表、看板列、聚合计数同时联动。规范化底表 + Rebase + IVM 省下的胶水，才撑得起 `zero-cache` 的运维成本。
+- **垂直自研同步层（如消息编辑器 MessageRuntime）**：单一核心画布，超高频连续输入、草稿合并、拖拽中间态、自定义冲突裁决。硬塞进通用表级引擎，击键级 mutation 和 Rebase 反而更重。
