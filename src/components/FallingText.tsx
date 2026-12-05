@@ -2,10 +2,20 @@ import { useRef, useState, useEffect } from 'react';
 import Matter from 'matter-js';
 import './FallingText.css';
 
+type FallingTone = 'red' | 'yellow' | 'blue';
+
+type FallingWord =
+  | string
+  | {
+      text: string;
+      /** Fixed capsule tone; omit to fall back to index cycling. */
+      tone?: FallingTone;
+    };
+
 interface FallingTextProps {
   text?: string;
   /** Pre-split chunks. Takes precedence over `text` so labels can contain spaces. */
-  words?: string[];
+  words?: FallingWord[];
   highlightWords?: string[];
   highlightClass?: string;
   trigger?: 'auto' | 'scroll' | 'click' | 'hover';
@@ -33,6 +43,12 @@ type WordBody = {
 };
 
 const DEFAULT_HIGHLIGHT_WORDS: string[] = [];
+const WORD_PILL_COLORS = ['word-red', 'word-yellow', 'word-blue'] as const;
+const TONE_CLASS: Record<FallingTone, (typeof WORD_PILL_COLORS)[number]> = {
+  red: 'word-red',
+  yellow: 'word-yellow',
+  blue: 'word-blue',
+};
 const LEGACY_PHYSICS_SPEED = 2;
 const BASE_PHYSICS_DELTA = 1000 / 60;
 const WORD_SEPARATOR = '\u0000';
@@ -57,6 +73,26 @@ const escapeHtml = (value: string) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+
+const normalizeFallingWord = (word: FallingWord, index: number) => {
+  if (typeof word === 'string') {
+    return {
+      text: word,
+      toneClass: WORD_PILL_COLORS[index % WORD_PILL_COLORS.length],
+    };
+  }
+  return {
+    text: word.text,
+    toneClass: word.tone
+      ? TONE_CLASS[word.tone]
+      : WORD_PILL_COLORS[index % WORD_PILL_COLORS.length],
+  };
+};
+
+const fallingWordsKey = (words: FallingWord[] | undefined) =>
+  (words ?? [])
+    .map(word => (typeof word === 'string' ? word : `${word.text}:${word.tone ?? ''}`))
+    .join(WORD_SEPARATOR);
 
 const poseTransform = (pose: Pose, halfW: number, halfH: number, snap = false) => {
   const tx = pose.x - halfW;
@@ -197,17 +233,21 @@ const FallingText: React.FC<FallingTextProps> = ({
 
   useEffect(() => {
     if (!textRef.current) return;
-    const chunks = (words ?? text.split(' ')).filter(Boolean);
+    const chunks = (words ?? text.split(' ').filter(Boolean)).map(normalizeFallingWord);
     const newHTML = chunks
-      .map(word => {
-        const isHighlighted = highlightWords.some(hw => word.startsWith(hw));
-        return `<span class="word ${isHighlighted ? highlightClass : ''}">${escapeHtml(word)}</span>`;
+      .filter(({ text: label }) => Boolean(label))
+      .map(({ text: label, toneClass }) => {
+        const isHighlighted = highlightWords.some(hw => label.startsWith(hw));
+        const classes = ['word', toneClass, isHighlighted ? highlightClass : '']
+          .filter(Boolean)
+          .join(' ');
+        return `<span class="${classes}">${escapeHtml(label)}</span>`;
       })
       .join(' ');
     textRef.current.innerHTML = newHTML;
     // Hide until Matter has taken over, so the static layout is never painted.
     textRef.current.style.visibility = prefersReducedMotion ? '' : 'hidden';
-  }, [text, words?.join(WORD_SEPARATOR), highlightWords, highlightClass, prefersReducedMotion]);
+  }, [text, fallingWordsKey(words), highlightWords, highlightClass, prefersReducedMotion]);
 
   useEffect(() => {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');

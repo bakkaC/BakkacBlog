@@ -13,6 +13,7 @@ import { BOOT_READY, BOOT_STAGE_ARMED } from '../../lib/boot-veil';
 import { withBase } from '../../lib/site-taxonomy';
 import Noise from '../ui/Noise';
 import type { HomeAccordionLatestByCollection } from './types';
+import { ACCORDION_TITLE_ZH } from './accordion-title-zh-knobs';
 import { GrayStripColumn } from './GrayStripExcerpt';
 import { ProfileIllustration } from './ProfileIllustration';
 
@@ -418,6 +419,7 @@ export function ProfileCard({
       ? PROFILE_LAYOUT_MD
       : PROFILE_LAYOUT_MOBILE;
   const frameBreakpoint: ProfileFrameBreakpoint = isLgUp ? 'lg' : isMdUp ? 'md' : 'mobile';
+  const titleZhKnobs = ACCORDION_TITLE_ZH[frameBreakpoint];
   const frameKnobs = PROFILE_FRAME_KNOBS[frameBreakpoint];
   const frameBaseRem = PROFILE_FRAME_BASE_HEIGHT[frameBreakpoint];
   const cardHeightRem = Math.max(4, frameBaseRem + frameKnobs.heightOffset);
@@ -426,34 +428,35 @@ export function ProfileCard({
   const accordionCollapsedWidthRem = Math.max(1, frameKnobs.collapsedWidth);
   /* Mobile/md keep the original 1.5rem insets; only LG uses the settled knobs. */
   const cornerInset = isLgUp ? PROFILE_CORNER_LG : PROFILE_CORNER_DEFAULTS;
-  /* Mobile: shorten multi-word labels so they read as single tokens on the narrow floor. */
-  const fallingLabels = isMdUp
-    ? [
-        'UI/UX',
-        'AI Agent',
-        'Motion',
-        'Fullstack Dev',
-        'Graphic Designer',
-        'Product Engineer',
-        'Anime',
-        'GalGame',
-        'Manga',
-        'Ranobe',
-        'Movie',
-      ]
-    : [
-        'UI/UX',
-        'AI Agent',
-        'Motion',
-        'Fullstack',
-        'Graphic',
-        'Product',
-        'Anime',
-        'GalGame',
-        'Manga',
-        'Ranobe',
-        'Movie',
-      ];
+  /*
+    Three fixed tones aligned with the accordion: Thoughts=yellow, Notes=blue,
+    Posts=red. Mobile shortens multi-word labels so they stay one token on the
+    narrow floor.
+  */
+  const fallingLabels = [
+    ...(isMdUp
+      ? [
+          { text: 'UI/UX', tone: 'yellow' as const },
+          { text: 'Motion', tone: 'yellow' as const },
+          { text: 'Graphic Designer', tone: 'yellow' as const },
+          { text: 'AI Agent', tone: 'blue' as const },
+          { text: 'Fullstack Dev', tone: 'blue' as const },
+          { text: 'Product Engineer', tone: 'blue' as const },
+        ]
+      : [
+          { text: 'UI/UX', tone: 'yellow' as const },
+          { text: 'Motion', tone: 'yellow' as const },
+          { text: 'Graphic', tone: 'yellow' as const },
+          { text: 'AI Agent', tone: 'blue' as const },
+          { text: 'Fullstack', tone: 'blue' as const },
+          { text: 'Product', tone: 'blue' as const },
+        ]),
+    { text: 'Anime', tone: 'red' as const },
+    { text: 'GalGame', tone: 'red' as const },
+    { text: 'Manga', tone: 'red' as const },
+    { text: 'Ranobe', tone: 'red' as const },
+    { text: 'Movie', tone: 'red' as const },
+  ];
   const now = new Date();
   const dateParts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Shanghai',
@@ -473,6 +476,7 @@ export function ProfileCard({
     {
       id: 1,
       title: 'Notes',
+      titleZh: '笔记',
       captions: ['Tech Notes', 'Learning Record'],
       captionArt: `${baseUrl}vectors/home-notes-label.svg`,
       topicArt: `${baseUrl}vectors/home-notes-topic.svg`,
@@ -486,6 +490,7 @@ export function ProfileCard({
     {
       id: 2,
       title: 'Thoughts',
+      titleZh: '思考',
       captions: ['Musings', 'Domain Articales'],
       captionArt: `${baseUrl}vectors/home-thoughts-label.svg`,
       topicArt: `${baseUrl}vectors/home-thoughts-topic.svg`,
@@ -499,6 +504,7 @@ export function ProfileCard({
     {
       id: 3,
       title: 'Posts',
+      titleZh: '杂记',
       captions: ['life Memos', 'Immsaneous Diaries'],
       captionArt: `${baseUrl}vectors/home-posts-label.svg`,
       topicArt: `${baseUrl}vectors/home-posts-topic.svg`,
@@ -1008,7 +1014,7 @@ export function ProfileCard({
               trigger="auto"
               gravity={0.56}
               chaosFactor={isLgUp ? 1.75 : 1.5}
-              fontSize="clamp(0.75rem,2.2vw,1.9rem)"
+              fontSize="clamp(0.62rem,1.55vw,1.2rem)"
               mouseConstraintStiffness={0.9}
               interactive={false}
             />
@@ -1129,6 +1135,24 @@ export function ProfileCard({
                       : {})}
                   />
                 </div>
+                {/*
+                  Vertical Chinese label in the L-arrow stem — per-breakpoint
+                  (`ACCORDION_TITLE_ZH`).
+                */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-30 select-none font-medium leading-none tracking-[0.22em] text-slate-900"
+                  style={{
+                    writingMode: 'vertical-rl',
+                    fontFamily:
+                      '"Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif',
+                    left: `${titleZhKnobs.leftPct}%`,
+                    top: `${titleZhKnobs.topPct}%`,
+                    fontSize: `${titleZhKnobs.fontSizeRem}rem`,
+                  }}
+                >
+                  {`「${item.titleZh}」`}
+                </span>
               </div>
               {/*
                 Mobile keeps only the # mark — the LATEST teaser needs the wider

@@ -18,13 +18,36 @@
 
 .word {
   display: inline-block;
-  margin: 0 2px;
+  margin: 0.08em 0.12em;
+  padding: 0.16em 0.55em;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  /* System sans — intentionally not Outfit. */
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-weight: normal;
+  color: #111;
   user-select: none;
   /* Keep multi-word labels (e.g. Graphic Designer) on one line for Matter bounds. */
   white-space: nowrap;
 }
 
+/* Soft fills + black ink by category. */
+.word-red {
+  color: #111;
+  background: oklch(94% 0.035 22);
+}
+
+.word-yellow {
+  color: #111;
+  background: oklch(95% 0.04 85);
+}
+
+.word-blue {
+  color: #111;
+  background: oklch(94% 0.03 255);
+}
+
 .highlighted {
-  color: cyan;
-  font-weight: bold;
+  font-weight: 500;
 }
