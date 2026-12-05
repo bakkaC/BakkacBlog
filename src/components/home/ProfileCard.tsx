@@ -10,11 +10,10 @@ import {
 } from 'react';
 
 import { BOOT_READY, BOOT_STAGE_ARMED } from '../../lib/boot-veil';
-import { useProfileLabelTransform } from '../../lib/profile-label-transform';
 import { withBase } from '../../lib/site-taxonomy';
 import Noise from '../ui/Noise';
 import type { HomeAccordionLatestByCollection } from './types';
-import { ProfileLabel } from './ProfileLabel';
+import { GrayStripColumn } from './GrayStripExcerpt';
 import { ProfileIllustration } from './ProfileIllustration';
 
 import { PostMark } from './PostMark';
@@ -302,10 +301,10 @@ function ProfileBio({
           } as CSSProperties
         }
       >
-        <li>爱好&创作：ACGN、产品、设计</li>
         <li>产品工程：全栈开发+UI/UX</li>
         <li>Agent开发：Harness & Service</li>
         <li>AI ops：AI流程提效+运维部署</li>
+        <li>爱好&创作：ACGN、产品、设计</li>
       </ul>
     </>
   );
@@ -427,7 +426,6 @@ export function ProfileCard({
   const accordionCollapsedWidthRem = Math.max(1, frameKnobs.collapsedWidth);
   /* Mobile/md keep the original 1.5rem insets; only LG uses the settled knobs. */
   const cornerInset = isLgUp ? PROFILE_CORNER_LG : PROFILE_CORNER_DEFAULTS;
-  const labelTransform = useProfileLabelTransform();
   /* Mobile: shorten multi-word labels so they read as single tokens on the narrow floor. */
   const fallingLabels = isMdUp
     ? [
@@ -514,6 +512,7 @@ export function ProfileCard({
   ];
 
   const activeTint = accordionItems[activeIndex].tint;
+  const activeExcerpt = accordionItems[activeIndex].latest?.excerpt?.trim() ?? '';
 
   const clearEarTimer = () => {
     if (earTimerRef.current != null) {
@@ -977,29 +976,16 @@ export function ProfileCard({
             />
           ) : null}
         </div>
-        {/*
-          Gray length only: left edge at the open-ear fold's right edge
-          (`--cut-size` on the sheet, minus sheet padding since this column
-          starts in the content box). Labels stay on the 「博客」line.
-        */}
-        <div className="pointer-events-none absolute bottom-16 -left-12 h-20 w-[calc(100%+6rem)] bg-zinc-200 md:inset-y-0 md:left-[calc(var(--cut-size)-2.75rem)] md:h-auto md:w-[200vw] lg:left-[calc(var(--cut-size)-4.75rem)]" />
-        <div className="pointer-events-none absolute bottom-8 -left-12 h-8 w-[calc(100%+6rem)] overflow-hidden bg-zinc-100/55 md:-bottom-10 md:left-[calc(var(--cut-size)-2.75rem)] md:h-10 md:w-[200vw] lg:-bottom-20 lg:left-[calc(var(--cut-size)-4.75rem)] lg:h-20" aria-hidden="true">
-          <Noise patternRefreshInterval={0} patternAlpha={18} className="mix-blend-multiply opacity-30" />
-        </div>
-        {/*
-          Date label: same size as before, translated to the 「博客」line.
-        */}
-        <div className="relative z-10 flex justify-center md:block p-8">
-          <ProfileLabel
-            monthLabel={monthLabel}
-            dayLabel={dayLabel}
-            yearLabel={yearLabel}
-            weekdayLabel={weekdayLabel}
-            badgeFill={accentTint(activeTint)}
-            transform={labelTransform}
-            className="relative -top-7 -left-6 block h-20 w-76 max-w-full overflow-visible md:top-0 md:left-0 md:h-14 md:w-56 md:translate-x-9 lg:translate-x-12 lg:h-20 lg:w-full"
-          />
-        </div>
+        <GrayStripColumn
+          excerpt={activeExcerpt}
+          activeKey={activeIndex}
+          monthLabel={monthLabel}
+          dayLabel={dayLabel}
+          yearLabel={yearLabel}
+          weekdayLabel={weekdayLabel}
+          badgeFill={accentTint(activeTint)}
+          showExcerpt={isLgUp}
+        />
       </div>
 
       {opts.motion && fallingActive ? (

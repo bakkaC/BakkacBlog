@@ -12,6 +12,8 @@ export interface HomeAccordionLatest {
   href: string;
   dateLabel: string;
   tags: string[];
+  /** Leading body paragraphs for the gray-strip vertical copy. */
+  excerpt: string;
 }
 
 export type HomeAccordionLatestByCollection = Record<
