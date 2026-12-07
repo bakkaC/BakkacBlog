@@ -47,8 +47,10 @@ yarn-error.log*
 !/src/content/Excalidraw/assets/
 !/src/content/Excalidraw/assets/**
 
-# Keep the architecture article diagrams in the repository.
+# Keep selected note diagrams in the repository.
 !/src/content/notes/assets/
 /src/content/notes/assets/*
 !/src/content/notes/assets/后端架构演进/
 !/src/content/notes/assets/后端架构演进/**
+!/src/content/notes/assets/工具延迟加载/
+!/src/content/notes/assets/工具延迟加载/**
