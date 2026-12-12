@@ -1,13 +1,20 @@
+import type { CSSProperties } from 'react';
+
 import { withBase } from '../../lib/site-taxonomy';
 
 interface ProfileIllustrationProps {
   baseUrl: string;
   className?: string;
+  style?: CSSProperties;
 }
 
-export function ProfileIllustration({ baseUrl, className }: ProfileIllustrationProps) {
+export function ProfileIllustration({ baseUrl, className, style }: ProfileIllustrationProps) {
   return (
-    <div className={`relative aspect-316/211 ${className ?? ''}`} aria-hidden="true">
+    <div
+      className={`relative aspect-316/211 ${className ?? ''}`}
+      style={style}
+      aria-hidden="true"
+    >
       <img
         src={withBase(baseUrl, '/vectors/profile-illustration.webp')}
         alt=""

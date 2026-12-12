@@ -16,6 +16,7 @@ import type { HomeAccordionLatestByCollection } from './types';
 import { ACCORDION_TITLE_ZH } from './accordion-title-zh-knobs';
 import { GrayStripColumn } from './GrayStripExcerpt';
 import { ProfileIllustration } from './ProfileIllustration';
+import { ProfileIllustrationTuner } from './ProfileIllustrationTuner';
 
 import { PostMark } from './PostMark';
 import {
@@ -24,6 +25,13 @@ import {
   type ProfileFrameBreakpoint,
 } from './profile-card-frame';
 import { PROFILE_CORNER_DEFAULTS, PROFILE_CORNER_LG } from './profile-card-corners';
+import {
+  PROFILE_ILLUSTRATION_DEFAULTS,
+  loadProfileIllustrationKnobs,
+  saveProfileIllustrationKnobs,
+  type ProfileIllustrationBreakpoint,
+  type ProfileIllustrationKnobsByBreakpoint,
+} from './profile-illustration-knobs';
 import { PROFILE_LAYOUT_LG, PROFILE_LAYOUT_MD, PROFILE_LAYOUT_MOBILE, type ProfileLayoutKnobs } from './profile-layout-knobs';
 
 /** Physics text only arms after unfold — keep matter-js off the first paint. */
@@ -419,6 +427,11 @@ export function ProfileCard({
       ? PROFILE_LAYOUT_MD
       : PROFILE_LAYOUT_MOBILE;
   const frameBreakpoint: ProfileFrameBreakpoint = isLgUp ? 'lg' : isMdUp ? 'md' : 'mobile';
+  const illustrationBreakpoint: ProfileIllustrationBreakpoint = frameBreakpoint;
+  const [illustrationKnobs, setIllustrationKnobs] = useState<ProfileIllustrationKnobsByBreakpoint>(
+    () => structuredClone(PROFILE_ILLUSTRATION_DEFAULTS),
+  );
+  const illustrationOffsetXRem = illustrationKnobs[illustrationBreakpoint].offsetXRem;
   const titleZhKnobs = ACCORDION_TITLE_ZH[frameBreakpoint];
   const frameKnobs = PROFILE_FRAME_KNOBS[frameBreakpoint];
   const frameBaseRem = PROFILE_FRAME_BASE_HEIGHT[frameBreakpoint];
@@ -541,6 +554,11 @@ export function ProfileCard({
     },
     [],
   );
+
+  useEffect(() => {
+    if (isBackdrop || !import.meta.env.DEV) return;
+    setIllustrationKnobs(loadProfileIllustrationKnobs());
+  }, [isBackdrop]);
 
   useEffect(() => {
     onFoldChange?.(folded);
@@ -978,7 +996,10 @@ export function ProfileCard({
           {opts.showIllustration !== false ? (
             <ProfileIllustration
               baseUrl={baseUrl}
-              className="pointer-events-none absolute z-0 aspect-316/211 h-auto w-36 translate-x-52 translate-y-2 md:w-[clamp(10rem,18vw,15rem)] md:translate-x-60 md:translate-y-2 lg:translate-x-[24rem] lg:translate-y-2"
+              className="pointer-events-none absolute z-0 aspect-316/211 h-auto w-36 md:w-[clamp(10rem,18vw,15rem)]"
+              style={{
+                transform: `translateX(${illustrationOffsetXRem}rem) translateY(0.5rem)`,
+              }}
             />
           ) : null}
         </div>
@@ -1498,6 +1519,21 @@ export function ProfileCard({
         </div>
       </div>
 
+      {import.meta.env.DEV ? (
+        <ProfileIllustrationTuner
+          knobs={illustrationKnobs}
+          activeBreakpoint={illustrationBreakpoint}
+          onChange={(next) => {
+            setIllustrationKnobs(next);
+            saveProfileIllustrationKnobs(next);
+          }}
+          onReset={() => {
+            const next = structuredClone(PROFILE_ILLUSTRATION_DEFAULTS);
+            setIllustrationKnobs(next);
+            saveProfileIllustrationKnobs(next);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
