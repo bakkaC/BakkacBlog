@@ -221,8 +221,8 @@ type DogEarCorner = 'top-left' | 'top-right';
 const DOG_EAR_MS = 520;
 /** Card flip duration; keep in sync with `.profile-card-fold` transform. */
 const FOLD_MS = 820;
-/** Leaf fade after unfold lands; keep in sync with `.profile-card-fold` opacity. */
-const LEAF_FADE_MS = 160;
+/** Leaf hide after unfold lands; keep in sync with `.profile-card-fold` opacity (0ms snap). */
+const LEAF_FADE_MS = 0;
 /** Dwell on the folded ear before the load-time unfold demo. */
 const INTRO_HOLD_MS = 720;
 
@@ -659,11 +659,11 @@ export function ProfileCard({
   }, [foldSettled]);
 
   const finishUnfoldReveal = () => {
-    // Reveal the full sheet under the still-opaque landed leaf, then open the
-    // left ear after the leaf has faded — avoids a pop flash on the left half.
+    // Reveal the full sheet as the landed leaf snaps off (no opacity fade), then
+    // open the left ear. Leaf hide is instant so left-half copy never ghosts in.
     setHoldRightHalf(false);
     clearEarTimer();
-    if (prefersReducedMotion()) {
+    if (prefersReducedMotion() || LEAF_FADE_MS <= 0) {
       setLeftEarOpen(true);
       return;
     }
