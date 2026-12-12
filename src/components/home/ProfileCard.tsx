@@ -221,8 +221,6 @@ type DogEarCorner = 'top-left' | 'top-right';
 const DOG_EAR_MS = 520;
 /** Card flip duration; keep in sync with `.profile-card-fold` transform. */
 const FOLD_MS = 820;
-/** Leaf fade after unfold lands; keep in sync with `.profile-card-fold` opacity. */
-const LEAF_FADE_MS = 160;
 /** Dwell on the folded ear before the load-time unfold demo. */
 const INTRO_HOLD_MS = 720;
 
@@ -659,15 +657,11 @@ export function ProfileCard({
   }, [foldSettled]);
 
   const finishUnfoldReveal = () => {
-    // Reveal the full sheet under the still-opaque landed leaf, then open the
-    // left ear after the leaf has faded — avoids a pop flash on the left half.
+    // Drop `--hold-right-half` so the live sheet and fold leaf swap in one frame
+    // (leaf opacity snaps off with no fade). Open the left ear immediately.
     setHoldRightHalf(false);
     clearEarTimer();
-    if (prefersReducedMotion()) {
-      setLeftEarOpen(true);
-      return;
-    }
-    earTimerRef.current = window.setTimeout(() => setLeftEarOpen(true), LEAF_FADE_MS);
+    setLeftEarOpen(true);
   };
 
   const beginUnfold = () => {
@@ -770,7 +764,6 @@ export function ProfileCard({
     if (isBackdrop || prefersReducedMotion()) return;
 
     let cancelled = false;
-    const md = window.matchMedia(PROFILE_CARD_SCALE_MQ).matches;
 
     const armFrame = window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -788,7 +781,7 @@ export function ProfileCard({
                 () => {
                   setIntroPlaying(false);
                 },
-                md ? FOLD_MS + LEAF_FADE_MS + 40 : FOLD_MS + 40,
+                FOLD_MS + 40,
               );
             }, DOG_EAR_MS);
           }, INTRO_HOLD_MS);
